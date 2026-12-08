@@ -1,7 +1,12 @@
-/* sw.js — cache everything on install, then serve cache first.  The app has no
- * network calls of its own, so once this has run the game works with the radio
- * off.  Bump CACHE to ship an update. */
-var CACHE = 'spades-ai-v1';
+/* sw.js — cache everything on install, then serve from cache while quietly
+ * refreshing in the background (stale-while-revalidate).
+ *
+ * The app makes no network calls of its own, so once this has run the game works
+ * with the radio off.  Serving cache-first alone would be simpler, but it also
+ * means an installed copy never sees an update again; revalidating means a
+ * deploy is picked up on the next load after the one that fetched it.  Bumping
+ * CACHE forces the refresh immediately instead. */
+var CACHE = 'spades-ai-v2';
 var ASSETS = [
   './', './index.html', './app.css', './manifest.webmanifest', './icon.svg',
   './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png',
@@ -27,15 +32,19 @@ self.addEventListener('activate', function (e) {
 
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
-  e.respondWith(
-    caches.match(e.request, { ignoreSearch: true }).then(function (hit) {
-      return hit || fetch(e.request).then(function (res) {
-        var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(e.request, copy); }).catch(function () {});
+  var url;
+  try { url = new URL(e.request.url); } catch (err) { return; }
+  if (url.origin !== self.location.origin) return;
+
+  e.respondWith(caches.open(CACHE).then(function (cache) {
+    return cache.match(e.request, { ignoreSearch: true }).then(function (hit) {
+      var net = fetch(e.request).then(function (res) {
+        if (res && res.ok && res.type === 'basic') cache.put(e.request, res.clone());
         return res;
       }).catch(function () {
-        return caches.match('./index.html');
+        return hit || cache.match('./index.html');
       });
-    })
-  );
+      return hit || net;          /* cached copy now, fresh one next time */
+    });
+  }));
 });

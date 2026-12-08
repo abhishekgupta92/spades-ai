@@ -19,7 +19,11 @@
 
   /* Tunable play constants, fitted by sim/tune.js. */
   var play_params = {
-    partnerShare: 0.45      /* 6.2 — tricks we credit partner with when judging a set */
+    partnerShare: 0.45,     /* 6.2 — tricks we credit partner with when judging a set */
+    /* 4.6 — duck while their nil is yet to play, but only when the card holding
+     * the trick is low enough that a duck might actually force them in.  This is
+     * the highest rank worth ducking under; -1 turns the rule off. */
+    attackNilDuckMaxRank: 6
   };
 
   /* ---- 6.1 situation ---------------------------------------------------- */
@@ -184,6 +188,7 @@
 
   /* ---- 5.2 / 5.3 / 5.4 / 5.5 following ---------------------------------- */
   function rankFollow(ctx, sit, legal) {
+    var pp = ctx.playParams || play_params;
     var tr = ctx.tracker, hand = ctx.hand, trick = ctx.trick;
     var led = C.suitOf(trick[0].card);
     var pos = trick.length;                       /* 1 = second hand ... 3 = fourth */
@@ -204,14 +209,23 @@
                                        CT.spadesOut(tr, hand).count === 0));
 
     /* ---- do we want this trick? ---- */
-    var want, reason;
+    var want, reason, keepLow = false;
     if (sit.selfNil) { want = false; reason = '2.1 nil: stay under'; }
     else if (sit.coverNil) {
       if (partnerPlayed && partnerWinning) { want = true; reason = '3.1 overtake my nil partner'; }
       else if (!partnerPlayed) { want = true; reason = '3.1 win it so partner can dump'; }
       else { want = false; reason = '3.1 partner is already safe'; }
     }
-    else if (nilWinning) { want = false; reason = '4.3 duck under their nil'; }
+    else if (nilWinning) { want = false; reason = '4.3 duck under their nil'; keepLow = true; }
+    /* 4.6 — the nil bidder still has to play, and plays after us.  Winning this
+     * trick hands them a free discard; leaving it low may force them to take it.
+     * A broken nil is a 200-point swing, so this outranks our own contract
+     * unless we need every remaining trick. */
+    else if (sit.attackNil >= 0 && !nilPlayed && !sit.desperate &&
+             C.rankOf(winCard) <= pp.attackNilDuckMaxRank) {
+      want = false; keepLow = true;
+      reason = '4.6 keep the trick low, their nil still has to play';
+    }
     else if (sit.mode === 'DUCK') { want = false; reason = '5.4.3 bid is made, no more bags'; }
     else if (partnerCardBoss) { want = false; reason = '5.3.2 partner has it won'; }
     else if (pos === 3 && partnerWinning) { want = false; reason = '5.4.1 partner wins it'; }
@@ -230,8 +244,8 @@
     else { want = !partnerWinning; reason = want ? '5.4.2 win it cheaply' : '5.4.1 partner wins it'; }
 
     /* Shedding: when a trick is lost or already ours, dump the dangerous card. */
-    var shed = sit.selfNil || sit.mode === 'DUCK' ||
-               (pos === 3 && partnerWinning && sit.mode !== 'NEED');
+    var shed = !keepLow && (sit.selfNil || sit.mode === 'DUCK' ||
+               (pos === 3 && partnerWinning && sit.mode !== 'NEED'));
 
     var out = [];
     for (i = 0; i < legal.length; i++) {
@@ -257,6 +271,7 @@
         if (!wins) {
           score = 900;
           if (sit.selfNil)      score += nilDanger(ctx, card);        /* 2.1 / 2.3 */
+          else if (keepLow)     score += 80 - r * 7;                  /* 4.6 bar stays low */
           else if (shed)        score += r * 5 + C.suitLength(hand, s) * 2;  /* 5.4.3 / 5.6.2 */
           else                  score += 60 - r * 5;                  /* keep winners back */
           if (!canFollow) {

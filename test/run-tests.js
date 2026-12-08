@@ -255,6 +255,24 @@ function c(suit, rankName) { return suit * 13 + C.RANK_NAMES.indexOf(rankName); 
   eq('4.3 do not beat the nil bidder who is winning', P.greedy(ctx), c(HEART,'2'));
 })();
 
+/* ---------------- 4.6 duck only when a duck can force them ---------------- */
+(function () {
+  function ctxWith(winningCard) {
+    var t = CT.newTracker();
+    t.trickNo = 3; t.tricksWon = [1, 0, 1, 1];     /* seat 1's nil is alive */
+    /* partner (seat 2) led, an opponent played; seat 1 (nil) plays last */
+    return {
+      hand: [c(HEART,'K'), c(HEART,'9'), c(HEART,'2')], seat: 0,
+      trick: [{ player: 2, card: c(HEART,'3') }, { player: 3, card: winningCard }],
+      tracker: t, bids: [3, 'nil', 3, 3], spadesBroken: false, bags: { us: 0, them: 0 }
+    };
+  }
+  eq('4.6 a five is holding it, so duck and leave the bar low',
+     P.greedy(ctxWith(c(HEART,'5'))), c(HEART,'2'));
+  eq('4.6 a queen is holding it, so a duck forces nobody — take it',
+     P.greedy(ctxWith(c(HEART,'Q'))), c(HEART,'K'));
+})();
+
 /* ---------------- 5.1.1 / 5.1.2 opening leads ---------------- */
 (function () {
   var t = CT.newTracker();

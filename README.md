@@ -46,7 +46,76 @@ cards; it draws only from cards that seat genuinely has not seen.
 
 ## Measured strength
 
-<!--RESULTS-->
+All of it from `sim/simulate.js`, playing full games to 500 with the seats swapped
+every other game. Two baselines: **random** plays a uniformly random legal card, and
+**naive** is a plausible beginner — bids its aces and guarded kings, grabs a trick
+whenever it can, leads its highest card. Both are honest opponents in the sense that
+they follow the rules; neither counts anything.
+
+`expert` is the engine as shipped. `strong` is the same heuristics with the search
+layer switched off, which is how we can price the search.
+
+| Matchup | Games | Win rate | Points per hand |
+|---|---|---|---|
+| expert vs **random** | 400 | **97.8%** | 39.9 vs 11.3 |
+| expert vs **naive** | 400 | **94.0%** | 44.5 vs 23.1 |
+| strong vs random | 4,000 | 97.2% | 37.7 vs 11.3 |
+| strong vs naive | 4,000 | 88.1% | 42.7 vs 26.1 |
+| **expert vs strong** | 700 | **61.5%** | 36.8 vs 28.8 |
+
+That last row is the one worth dwelling on. The two sides bid identically and share
+every heuristic; the only difference is that one of them samples and rolls out when
+the top two candidates are close. It wins 61.5% of games against itself. It also
+makes its own nils far more often (63.3% against 50.8%) and takes fewer bags, which
+is where you would expect a search that scores rollouts with the real scoring
+function to show up.
+
+Measured at a fixed 40 samples per decision so the runs are reproducible. The app
+allows up to 400 within a 120 ms budget, so the shipped engine is at least this
+strong.
+
+### Against an equal
+
+Win rates against weak bots flatter everyone. These are the rates in self-play,
+which is the honest picture of how it handles a hand:
+
+| | per hand |
+|---|---|
+| Set (failed its contract) | 10.9% |
+| Bags taken | 1.43 |
+| Bag penalties per *game* | 1.26 |
+| Nil bid on | 15.6% of hands |
+| Nil made | 54.5% |
+| Blind nil bid | never — see STRATEGY.md §1.3.5 |
+
+A set rate near 11% and 1.4 bags a hand is roughly what good players run at. Nil at
+54% against an engine that knows exactly how to attack one is honest rather than
+impressive: a strong defence breaks nils, which is also why the same engine makes
+76–79% of its nils against the baselines.
+
+One number looks wrong and is not: against `random` the engine takes 2.5 bags a hand
+and nearly three bag penalties a game. That is structural, not a leak. Random bots are
+set on a third of their hands, and the tricks they fail to take have to go somewhere.
+Against opponents who can hold their contract the same engine takes 1.4.
+
+### What the measurements changed
+
+Three rules in STRATEGY.md exist because the simulator contradicted either the
+published advice or my own first draft:
+
+- **Blind nil is not worth bidding, even when you are losing** (§1.3.5). The usual
+  argument is that it is a bad bet you take because the hand is lost anyway. Properly
+  guarded it fires on 1% of hands, is made 26% of the time, costs 1.4 points a hand —
+  and the win rate does not move. It buys no wins, so the engine declines it.
+- **Do not chase a set you cannot reach** (§6.2). Entering "set them" mode whenever
+  the opponents had not yet made their bid cost three bag penalties a game, 300 points
+  thrown away per game, for sets that were never reachable.
+- **Duck under an opponent's live nil, but only under a small card** (§4.6). Ducking
+  under anything at all is worth nothing; ducking only when an 8 or lower holds the
+  trick is worth 2.3 points a hand and drops their nil success from 63.9% to 59.9%.
+
+And two tuned constants came out against the guides: do not shade the first bidder
+down, and do not bid up behind a partner's nil. Both are explained where they appear.
 
 ---
 
@@ -58,8 +127,10 @@ Nothing to install.
 git clone https://github.com/abhishekgupta92/spades-ai.git
 ```
 
-Open `index.html`. The scripts are plain classic scripts, so it works straight off
-the filesystem as well as over HTTP.
+Open `index.html`. Everything loads as ordinary classic scripts — no modules, no
+`fetch`, no external resources of any kind — so it runs from the filesystem as well as
+over HTTP. The service worker is the one part that needs HTTP, so installing it to a
+home screen means using the hosted copy or a local server.
 
 Tests and simulations need Node (any recent version), and have no dependencies:
 

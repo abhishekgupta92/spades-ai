@@ -22,7 +22,8 @@
     partnerStrong: -0.15,  /* 1.2.4 */
     partnerWeak: 0.15,
     partnerNil: 0.10,
-    nilThresh: 0.55,       /* 1.3.4 */
+    nilThresh: 0.35,       /* 1.3.4 */
+    blindNil: false,       /* 1.3.5 — measured as a losing play; see STRATEGY.md */
     nilBehind: 1.15,
     nilAhead: 0.60,
     spadeLen5: 0.85,       /* 1.1.2 */
@@ -195,12 +196,17 @@
   }
 
   /* 1.3.5 blind nil: decided before looking at the hand.
-   * Deliberately almost never.  A blind nil is roughly a 30% shot at +200
-   * against a 70% shot at -200, so it is only correct when the hand is lost
-   * otherwise.  Two further guards stop the death spiral that an unguarded
-   * version causes: only one partner may take it (so it is offered only once
-   * the partner has already bid), and never if the partner bid nil. */
+   *
+   * The engine declines it.  Measured over 10,500 games, even restricted to
+   * near-hopeless positions it fires on 1% of hands, succeeds 26% of the time,
+   * costs 1.4 points a hand and wins no extra games — the "it is a gamble but
+   * you are losing anyway" argument simply does not survive contact with the
+   * simulator.  The eligibility test below is kept, and the human is still
+   * offered the bid, because it is a real rule of the game and their call.
+   * Set params.blindNil to re-enable it for the engine. */
   function wantsBlindNil(ctx) {
+    var pp = ctx.params || params;
+    if (!pp.blindNil) return false;
     var scores = ctx.scores || { us: 0, them: 0 };
     var target = ctx.target || 500;
     var bids = ctx.bids || [null, null, null, null];
@@ -208,8 +214,8 @@
     if (partnerBid === null || partnerBid === undefined) return false;  /* partner bids first */
     if (R.isNilBid(partnerBid)) return false;
     var behind = scores.them - scores.us;
-    if (behind < 200) return false;
-    return scores.them >= target - 100;     /* they win next hand regardless */
+    if (behind < 250) return false;
+    return scores.them >= target - 50;      /* one ordinary hand from losing */
   }
 
   root.bidding = { evaluate: evaluate, nilRisk: nilRisk, chooseBid: chooseBid,

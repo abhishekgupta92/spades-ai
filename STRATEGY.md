@@ -205,33 +205,59 @@ Side suits, where `L` is that suit's length:
 **Rule 1.3.3 — Credits.** A void in a side suit is a discard outlet: `-0.35` each.
 A side suit of 5+ cards headed by a 9 or lower is a ducking machine: `-0.20`.
 
-**Rule 1.3.4 — Threshold.** Bid nil if `risk <= 0.55`. Adjust for the board:
+**Rule 1.3.4 — Threshold.** Bid nil if `risk <= 0.35`. Adjust for the board:
 - behind by 150 or more: threshold `1.15` (take the gamble)
 - ahead by 150 or more: threshold `0.60` (protect the lead)
 - partner already bid 4 or more (strong cover): `+0.15`
 
-*Tuned, and the single largest change the sweeps made.* The threshold started at
-`0.85`, which bid nil on about one hand in four and made it 60% of the time. A nil at
-60% is worse than worthless: it is `+100` six times against `-100` four times, for
-`+20`, while the hand gives up its share of the contract and leaves the partner
-bidding alone. Tightening to `0.55` bids nil about half as often and makes it
-roughly 75% of the time, and every sweep preferred it by two to four points per hand.
-The lesson generalises: a nil is only worth bidding when it is close to safe.
+*Tuned, in two passes, and the single largest change the sweeps made.* The threshold
+started at `0.85`, which bid nil on about one hand in four and made it 60% of the time
+against an equal opponent. A nil at 60% is close to worthless: `+100` six times
+against `-100` four times is `+20` a go, while the hand gives up its share of the
+contract and leaves the partner bidding alone. The first sweep moved it to `0.55`.
 
-**Rule 1.3.5 — Blind nil.** Offered only when the team is behind by 100 or more, as
-the rules allow. A blind nil is about a 30% shot at `+200` against a 70% shot at
-`-200`, so it is nearly always wrong. The engine takes it only when all of these hold:
+That sweep never tried anything tighter, which turned out to be the mistake. A second
+pass over `0.25` to `0.65`, three seeds of 3,500 games each, found the peak lower
+still:
 
-- behind by 200 or more, **and**
-- the opponents are within 100 of the target, so they win the next hand regardless,
-- the partner has already bid (so at most one of the two can take it), **and**
-- the partner did not bid nil.
+| Threshold | Points per hand | Nil bid on | Made |
+|---|---|---|---|
+| 0.25 | +1.06 | 12.1% of hands | 62.3% |
+| **0.35** | **+1.57** | **14.6%** | **62.4%** |
+| 0.45 | -0.12 | 17.8% | 60.8% |
+| 0.55 | -0.41 | 20.7% | 59.9% |
+| 0.65 | -0.87 | 23.7% | 58.6% |
 
-*Found by simulation.* An earlier version had only the first two conditions, and it
-produced a death spiral: a failed blind nil costs 200, which puts the team further
-behind, which qualifies them for another blind nil. Both partners could also take it
-in the same hand. It fired on 20% of hands and cost both sides most of their score.
-Guarding it moved the engine's points per hand from 6 to 31.
+The effect is small in win-rate terms — every setting is within noise of 50% — but the
+direction is consistent, so the engine takes the peak. The lesson generalises: a nil
+is worth bidding only when it is close to safe, and "close to safe" is a higher bar
+than it feels like at the table.
+
+**Rule 1.3.5 — Blind nil: the engine does not bid it.** The human is still offered it
+whenever the rules allow (100 or more behind), because it is their call. The engine
+declines, and this is the one place where the measurements overturned the advice
+outright rather than adjusting a number.
+
+The standard argument is that a blind nil is a bad bet you take because you are losing
+anyway. Both halves were tested.
+
+*First, the bad bet is worse than it looks, and it compounds.* An early version bid it
+whenever the team was 200 behind and the opponents were near the target. That produces
+a death spiral: a failed blind nil costs 200, which puts the team further behind, which
+re-qualifies them. Both partners could also take it in the same hand. It fired on 20%
+of hands and cost both sides most of their score; guarding it moved points per hand
+from 6 to 31.
+
+*Second, even properly guarded it does not pay.* Restricted to genuinely last-ditch
+positions — 250 or more behind, the opponents within 50 of the target, the partner
+already bid and not nil — it fires on 0.98% of hands and is made 26% of the time. That
+is `-96` per attempt. Measured against an identical engine that never bids it, over
+three seeds of 3,500 games: **-1.36 points per hand, and a win rate of 49.9%**.
+
+So it costs points and buys no extra wins. The "you are losing anyway" defence would
+need the win rate to go up, and it does not — the hands where it fires were mostly
+lost already, which is the same reason it cannot rescue them. `params.blindNil` turns
+it back on for anyone who wants to re-run the experiment.
 
 ---
 
@@ -315,6 +341,35 @@ single highest-value play in the game: it converts `+100` for them into `-100`.
 
 **Rule 4.4 — Strip the cover.** Lead spades to pull the covering partner's trumps, so
 they cannot ruff in and rescue the nil bidder late.
+
+**Rule 4.6 — When the nil bidder still has to play, keep the trick low — but only
+if low can still force them.** This is the counterpart of 4.3 and it is easy to get
+backwards. If you win a trick the nil bidder has not yet played to, you have handed
+them a free discard, which is exactly what they want. Leaving a low card holding the
+trick instead may leave them with nothing lower. So while an opponent's nil is alive
+and yet to play, do not take the trick, and do not shed a high card either: play your
+lowest.
+
+The qualifier is what makes it pay. If an honour is already winning the trick, a duck
+forces nobody — the nil bidder simply plays small and you have given away a trick for
+nothing. So apply this only when the card currently holding the trick is an **8 or
+lower**. Exception: ignore it when you need every remaining trick to make your bid.
+
+*Measured.* Across 7,500 games per setting, three seeds, against an identical engine
+with the rule switched off:
+
+| Duck under a card up to | Points per hand | Their nil success |
+|---|---|---|
+| (rule off) | — | 63.9% |
+| 4 | +0.13 | 63.4% |
+| 6 | +1.69 | 61.3% |
+| **8** | **+2.27** | **59.9%** |
+| 10 | +2.08 | 59.5% |
+| any card | +0.46 | 61.6% |
+
+Ducking under anything at all is worth almost nothing; ducking under a small card is
+worth a little over two points a hand. The curve has a clear peak rather than a
+monotone trend, which is the sign that the effect is real and not noise.
 
 **Rule 4.5 — Save low cards for the endgame.** Keep deuces and threes. The last three
 tricks are when a nil bidder runs out of small cards, and a 2 led at trick 11 is often
