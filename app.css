@@ -125,7 +125,10 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 .hand .card .s{font-size:.95em;margin-top:0}
 .hand .card.playable{cursor:pointer}
 .hand .card.playable:active{transform:translateY(-12px) scale(1.04)}
-.hand .card.blocked{opacity:.4;filter:grayscale(.75) brightness(.8)}
+.hand .card.blocked{opacity:.4;filter:grayscale(.75) brightness(.8);cursor:pointer}
+/* a tap on a card you cannot play gets an answer, not silence */
+.hand .card.nope{animation:nope .38s ease-in-out}
+@keyframes nope{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
 .hand .card.lift{transform:translateY(-13px)}
 .hint{text-align:center;font-size:11.5px;color:var(--dim);height:15px;letter-spacing:.03em}
 
@@ -195,19 +198,27 @@ table.cmp tr.tot td{font-size:20px;border-bottom:none}
   opacity:0;transition:all .25s;pointer-events:none;z-index:50;white-space:nowrap}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 
-/* Landscape, or a short window: shrink the furniture so the fan still fits. */
+/* Landscape, or a short window.  Three rows of seats plus the fan barely fit,
+ * so everything shrinks and the trick tag moves to the side — below the cards
+ * it ran straight into the South seat. */
 @media (max-height:520px){
-  .avatar{width:44px;height:44px}
-  .seat .name{font-size:10px}
-  .trick{width:118px;height:110px}
-  .slot{width:38px;height:53px}
-  .slot .card{width:38px;height:53px;font-size:13px}
-  .slot.n,.slot.s{left:40px} .slot.w,.slot.e{top:29px}
-  .handwrap{min-height:82px}
-  .hand{padding-top:8px}
-  .hand .card{height:clamp(44px,11vh,58px)}
-  .topbar{padding:4px 8px 2px}
-  .team .val{font-size:17px}
+  .avatar{width:40px;height:40px}
+  .seat{gap:0}
+  .seat .name{font-size:9.5px}
+  .seat .pill{font-size:10px;padding:0 6px}
+  .trick{width:104px;height:96px}
+  .slot{width:34px;height:47px}
+  .slot .card{width:34px;height:47px;font-size:12px}
+  .slot.n,.slot.s{left:35px} .slot.w,.slot.e{top:25px}
+  .trick-tag{left:100%;top:50%;margin:0 0 0 12px;transform:translateY(-50%);font-size:10.5px}
+  .handwrap{min-height:74px;padding-top:0}
+  .hand{padding-top:6px}
+  .hand .card{height:clamp(42px,11vh,56px)}
+  .hint{height:13px;font-size:10.5px}
+  .topbar{padding:3px 8px 1px}
+  .team .val{font-size:16px}
+  .team .lbl,.team .bags{font-size:9.5px}
+  .table{padding:0 6px}
 }
 @media (min-height:720px){
   .avatar{width:66px;height:66px}

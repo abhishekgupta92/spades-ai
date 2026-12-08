@@ -132,8 +132,9 @@
       if (C.suitOf(card) !== prevSuit && prevSuit !== -1) e.classList.add('gap');
       prevSuit = C.suitOf(card);
       if (legal) {
-        if (legal.indexOf(card) !== -1) { e.classList.add('playable'); e.onclick = onCardTap; }
+        if (legal.indexOf(card) !== -1) e.classList.add('playable');
         else e.classList.add('blocked');
+        e.onclick = onCardTap;   /* a blocked card answers back; see onCardTap */
       }
       wrap.appendChild(e);
     });
@@ -144,8 +145,11 @@
     if (st.phase === 'bid') { h.textContent = st.hideHand ? '' : 'Bidding'; return; }
     if (st.phase !== 'play') { h.textContent = ''; return; }
     var s = G.live(st);
-    if (busy) { h.textContent = ''; return; }
-    h.textContent = s.turn === G.HUMAN ? 'Your turn' : G.SEAT_NAMES[s.turn] + ' is thinking';
+    /* Say who we are waiting for.  This used to blank itself whenever the table
+       was busy, which is exactly when it was needed — nothing is moving and the
+       only question is whose turn it is. */
+    if (s.turn === G.HUMAN) { h.textContent = busy ? '' : 'Your turn'; return; }
+    h.textContent = G.SEAT_NAMES[s.turn] + ' is thinking';
   }
 
   function render() { renderTop(); renderSeats(); renderTrick(); renderHand(); renderHint(); }
@@ -253,12 +257,29 @@
     step();
   }
 
+  /* Why this card cannot be played, in the words of the rule that stops it. */
+  function whyNot(s, card) {
+    if (s.trick.length) {
+      var led = C.suitOf(s.trick[0].card);
+      return 'Follow ' + C.SUIT_NAMES[led];
+    }
+    return 'Spades are not broken yet';
+  }
+
   function onCardTap(ev) {
     if (busy) return;
     var card = parseInt(ev.currentTarget.dataset.card, 10);
     var s = G.live(st);
     if (s.turn !== G.HUMAN) return;
-    if (G.legalNow(st).indexOf(card) === -1) { toast('You must follow suit'); return; }
+    if (G.legalNow(st).indexOf(card) === -1) {
+      /* Greying the card out says it is unplayable but never says why, and a
+         tap that does nothing at all reads as a broken screen. */
+      toast(whyNot(s, card));
+      ev.currentTarget.classList.add('nope');
+      var el = ev.currentTarget;
+      setTimeout(function () { el.classList.remove('nope'); }, 420);
+      return;
+    }
     doPlay(card);
   }
 
@@ -335,6 +356,15 @@
     var row_ = G.finishHand(st);
     G.save(st);
     render();
+    showResult(row_);
+  }
+
+  /* Draw a hand's result.  Separate from endHand so a finished game can be
+     re-shown on resume without scoring the hand a second time. */
+  function showResult(row_) {
+    /* The scorecard and the log sit later in the document, so either one left
+       open would paint over the result.  A finished hand takes the screen. */
+    show('ov-score', false); show('ov-log', false);
     var us = R.teamOf(G.HUMAN), them = 1 - us;
     for (var p = 0; p < 4; p++) {
       var t = R.teamOf(p), d = row_.detail[t];
@@ -489,7 +519,11 @@
       else runBidding();
     } else if (st.phase === 'play') { step(); }
     else if (st.phase === 'handEnd') { endHand(); }
-    else { newHand(); }
+    else if (st.phase === 'gameOver') {
+      /* The game is already over and already scored: show how it ended. */
+      for (var p = 0; p < 4; p++) AV.setMood(avs[p], 'idle');
+      showResult(st.history[st.history.length - 1]);
+    } else { newHand(); }
   }
 
   function boot() {
@@ -521,8 +555,10 @@
     $('start-new').onclick = function () { newGame(tgt); };
     if (saved && saved.handNo) {
       $('start-resume').style.display = 'block';
-      $('start-resume').textContent = 'Resume — hand ' + saved.handNo + ', ' +
-        saved.scores[R.teamOf(G.HUMAN)] + ' to ' + saved.scores[1 - R.teamOf(G.HUMAN)];
+      $('start-resume').textContent = saved.phase === 'gameOver'
+        ? 'See how the last game ended'
+        : 'Resume \u2014 hand ' + saved.handNo + ', ' +
+          saved.scores[R.teamOf(G.HUMAN)] + ' to ' + saved.scores[1 - R.teamOf(G.HUMAN)];
       $('start-resume').onclick = function () { resume(saved); };
     } else {
       $('start-resume').style.display = 'none';
