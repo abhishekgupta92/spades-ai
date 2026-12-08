@@ -6,9 +6,18 @@
   var C = root.cards, R = root.rules, G = root.game, AV = root.avatars, P = root.play;
 
   var SEAT_POS = ['s', 'w', 'n', 'e'];          /* seat index -> screen position */
-  var THINK_MS = 520, TRICK_MS = 820, BID_MS = 460;
+  /* Pacing.  A card has to land, be seen, and be understood before the next
+   * one moves, so every step is gated on its own wait rather than on how long
+   * the engine happened to take. */
+  var THINK_MS = 560,    /* an AI seat pauses before its card appears   */
+      CARD_MS  = 220,    /* gap between cards inside a trick            */
+      TRICK_MS = 1400,   /* the completed trick is held, four cards up  */
+      GHOST_MS = 240,    /* it then dims rather than vanishing          */
+      BID_MS   = 600;
 
-  var st = null, avs = [], busy = false, pendingTrick = null;
+  var st = null, avs = [], busy = false;
+  var trickDim = false;      /* is the trick on the table a finished one? */
+  var lastMoveCount = -1;    /* so only a genuinely new card animates in  */
   var $ = function (id) { return document.getElementById(id); };
 
   /* ---------- small helpers ---------- */
@@ -66,7 +75,6 @@
   }
 
   function renderTrick() {
-    var wrap = $('trick');
     var s = (st.phase === 'play' || st.phase === 'handEnd') ? G.live(st) : null;
     for (var seat = 0; seat < 4; seat++) {
       var slot = $('slot-' + seat);
@@ -74,10 +82,25 @@
       slot.className = 'slot ' + SEAT_POS[seat];
     }
     if (!s) return;
-    s.trick.forEach(function (t) {
+
+    /* The engine clears state.trick the moment the fourth card lands, so the
+     * trick that is on the table between tricks is the last COMPLETED one.
+     * Draw that instead of nothing: all four cards stay up, the winner ringed,
+     * and they only dim once the next card is on its way. */
+    var cards = s.trick, winner = -1, finished = false;
+    if (!cards.length && s.tricks.length) {
+      var prev = s.tricks[s.tricks.length - 1];
+      cards = prev.cards; winner = prev.winner; finished = true;
+    }
+    var fresh = st.moves.length !== lastMoveCount;
+    lastMoveCount = st.moves.length;
+
+    cards.forEach(function (t, i) {
       var slot = $('slot-' + t.player);
       slot.appendChild(cardEl(t.card));
-      slot.classList.add('in-' + SEAT_POS[t.player]);
+      if (finished) { if (trickDim) slot.classList.add('ghost'); }
+      else if (fresh && i === cards.length - 1) slot.classList.add('in-' + SEAT_POS[t.player]);
+      if (t.player === winner) slot.classList.add('won');
     });
   }
 
@@ -86,12 +109,8 @@
     wrap.innerHTML = '';
     if (!st.deal) return;
     if (st.hideHand) {
-      for (var i = 0; i < 13; i++) {
-        var b = backEl();
-        b.style.cssText = 'width:clamp(38px,10.4vw,52px);height:clamp(54px,14.6vw,73px);margin-left:-11px';
-        if (!i) b.style.marginLeft = '0';
-        wrap.appendChild(b);
-      }
+      /* the same fan, face down — sized by the stylesheet, not by hand */
+      for (var i = 0; i < 13; i++) wrap.appendChild(backEl());
       return;
     }
     /* Once a card has been played, the live hand is the truth — including at
@@ -99,8 +118,9 @@
     var dealt = st.phase === 'bid' && !(st.moves && st.moves.length);
     var s = dealt ? null : G.live(st);
     var hand = s ? s.hands[G.HUMAN].slice() : st.deal[G.HUMAN].slice();
-    /* spades first, then hearts, clubs, diamonds — alternating colours reads better */
-    var order = [3, 2, 0, 1];
+    /* hearts, clubs, diamonds, spades — the colours alternate, and the trump
+       suit sits on the right where the thumb finds it last. */
+    var order = [2, 0, 1, 3];
     hand.sort(function (a, b) {
       var oa = order.indexOf(C.suitOf(a)), ob = order.indexOf(C.suitOf(b));
       return oa !== ob ? oa - ob : C.rankOf(a) - C.rankOf(b);
@@ -121,7 +141,7 @@
 
   function renderHint() {
     var h = $('hint');
-    if (st.phase === 'bid') { h.textContent = 'Bidding'; return; }
+    if (st.phase === 'bid') { h.textContent = st.hideHand ? '' : 'Bidding'; return; }
     if (st.phase !== 'play') { h.textContent = ''; return; }
     var s = G.live(st);
     if (busy) { h.textContent = ''; return; }
@@ -133,25 +153,13 @@
   /* ---------- flow ---------- */
   function newHand() {
     G.startHand(st);
-    st.hideHand = false;
+    /* Blind nil is on offer only when far enough behind.  Keeping the fan face
+       down until the bid is the whole mechanism — the choice itself lives in
+       the bid sheet, so there is nothing to explain and nothing to dismiss. */
+    st.hideHand = G.blindEligible(st);
+    trickDim = false;
+    lastMoveCount = -1;
     for (var i = 0; i < 4; i++) AV.setMood(avs[i], 'idle'), AV.hush(avs[i]);
-    if (G.blindEligible(st)) {
-      st.hideHand = true;
-      render();
-      $('blind-gap').textContent = (function () {
-        var t = R.teamOf(G.HUMAN); return st.scores[1 - t] - st.scores[t];
-      })();
-      show('ov-blind', true);
-      return;
-    }
-    render();
-    runBidding();
-  }
-
-  function answerBlind(yes) {
-    show('ov-blind', false);
-    st.hideHand = false;
-    st.humanBlind = !!yes;
     render();
     runBidding();
   }
@@ -161,14 +169,6 @@
     while (G.currentBidder(st) >= 0) {
       var seat = G.currentBidder(st);
       if (seat === G.HUMAN) {
-        if (st.humanBlind) {
-          G.setBid(st, G.HUMAN, 'blind');
-          AV.say(avs[0], 'Blind Nil', 1600);
-          AV.setMood(avs[0], 'worried', 1200);
-          renderSeats();
-          await wait(BID_MS);
-          continue;
-        }
         busy = false;
         openBidSheet();
         return;
@@ -181,14 +181,44 @@
       AV.setMood(avs[seat], bid === 'nil' || bid === 'blind' ? 'smug' : 'idle', 900);
       renderSeats();
       G.save(st);
-      await wait(260);
+      await wait(320);
     }
     busy = false;
     startPlay();
   }
 
-  function openBidSheet() {
+  function bidsSoFar() {
+    var bits = [];
+    for (var i = 0; i < 4; i++) if (st.bids[i] !== null && st.bids[i] !== undefined)
+      bits.push(G.SEAT_NAMES[i] + ' ' + G.bidText(st.bids[i]));
+    return bits.length ? bits.join('   \u00b7   ') : 'You bid first this hand.';
+  }
+
+  /* Two buttons, no paragraph: look at your cards, or bid without looking. */
+  function openBlindChoice() {
     var grid = $('bidgrid');
+    grid.className = 'bidgrid two';
+    grid.innerHTML = '';
+    var look = document.createElement('button');
+    look.className = 'sel';
+    look.textContent = 'See my cards';
+    look.onclick = function () {
+      st.hideHand = false;
+      render();
+      openBidSheet();
+    };
+    var blind = document.createElement('button');
+    blind.textContent = 'Blind Nil';
+    blind.onclick = function () { submitBid('blind'); };
+    grid.appendChild(look); grid.appendChild(blind);
+    $('bid-sofar').textContent = bidsSoFar();
+    show('ov-bid', true);
+  }
+
+  function openBidSheet() {
+    if (st.hideHand) return openBlindChoice();
+    var grid = $('bidgrid');
+    grid.className = 'bidgrid';
     grid.innerHTML = '';
     var nil = document.createElement('button');
     nil.className = 'nil'; nil.textContent = 'Nil';
@@ -202,15 +232,13 @@
         grid.appendChild(b);
       })(n);
     }
-    var bits = [];
-    for (var i = 0; i < 4; i++) if (st.bids[i] !== null && st.bids[i] !== undefined)
-      bits.push(G.SEAT_NAMES[i] + ' ' + G.bidText(st.bids[i]));
-    $('bid-sofar').textContent = bits.length ? bits.join('   ·   ') : 'You bid first this hand.';
+    $('bid-sofar').textContent = bidsSoFar();
     show('ov-bid', true);
   }
 
   function submitBid(bid) {
     show('ov-bid', false);
+    st.hideHand = false;
     G.setBid(st, G.HUMAN, bid);
     AV.say(avs[0], G.bidText(bid), 1400);
     renderSeats();
@@ -236,22 +264,20 @@
 
   async function doPlay(card) {
     busy = true;
-    var seat = G.live(st).turn;
     var res = G.play(st, card);
+    trickDim = false;      /* a card is landing, so nothing on the table is stale */
     render();
     G.save(st);
     if (res.trickComplete) {
       await settleTrick(res.winner);
     } else {
-      await wait(90);
+      await wait(CARD_MS);
       busy = false;
       step();
     }
   }
 
   async function settleTrick(winner) {
-    var s = G.live(st);
-    $('slot-' + winner).classList.add('won');
     var tag = $('trick-tag');
     tag.textContent = winner === G.HUMAN ? 'You take it' : G.SEAT_NAMES[winner] + ' takes it';
     tag.classList.add('show');
@@ -269,7 +295,11 @@
     renderSeats();
     await wait(TRICK_MS);
     tag.classList.remove('show');
+    /* The trick does not disappear — it dims and stays where it fell, so you
+       can still read it while the next lead is being chosen. */
+    trickDim = true;
     renderTrick();
+    await wait(GHOST_MS);
     if (st.phase === 'handEnd') { busy = false; return endHand(); }
     busy = false;
     step();
@@ -302,46 +332,62 @@
 
   /* ---------- hand / game end ---------- */
   function endHand() {
-    var row = G.finishHand(st);
+    var row_ = G.finishHand(st);
     G.save(st);
     render();
     var us = R.teamOf(G.HUMAN), them = 1 - us;
     for (var p = 0; p < 4; p++) {
-      var t = R.teamOf(p), d = row.detail[t];
+      var t = R.teamOf(p), d = row_.detail[t];
       var good = d.madeBid !== false && !d.nil.some(function (n) { return !n.made; });
       AV.setMood(avs[p], good ? 'win' : 'lose', 2600);
     }
+    var usName = G.SEAT_NAMES[us] + ' & ' + G.SEAT_NAMES[us + 2];
+    var themName = G.SEAT_NAMES[them] + ' & ' + G.SEAT_NAMES[them + 2];
     var body = $('res-body');
-    body.innerHTML = '';
-    function line(label, val, cls) {
-      var d = document.createElement('div');
-      d.className = 'result-row';
-      d.innerHTML = '<span>' + label + '</span><span class="v ' + (cls || '') + '">' + val + '</span>';
-      body.appendChild(d);
+    var notes = $('res-notes');
+    body.innerHTML = ''; notes.innerHTML = '';
+
+    function contract(t) { return R.contractOf(st.bids[t]) + R.contractOf(st.bids[t + 2]); }
+    function sign(n) { return (n > 0 ? '+' : '') + n; }
+    function row(label, a, b, cls) {
+      var tr = document.createElement('tr');
+      if (cls) tr.className = cls;
+      tr.innerHTML = '<td class="l">' + label + '</td><td>' + a + '</td><td>' + b + '</td>';
+      body.appendChild(tr);
     }
-    [[us, 'Your team'], [them, 'Opponents']].forEach(function (pair) {
-      var t = pair[0], d = row.detail[t];
-      var a = t, b = t + 2;
-      var bidTxt = G.bidText(st.bids[a]) + ' + ' + G.bidText(st.bids[b]);
-      var tk = row.tricks[a] + row.tricks[b];
-      line(pair[1] + ' — bid ' + bidTxt, tk + ' tricks');
+    row('', '<span class="tm us">' + usName + '</span>',
+            '<span class="tm them">' + themName + '</span>', 'head');
+    row('Bid', contract(us), contract(them));
+    row('Took', row_.tricks[us] + row_.tricks[us + 2], row_.tricks[them] + row_.tricks[them + 2]);
+    row('Points',
+        '<b class="' + (row_.delta[us] >= 0 ? 'pos' : 'neg') + '">' + sign(row_.delta[us]) + '</b>',
+        '<b class="' + (row_.delta[them] >= 0 ? 'pos' : 'neg') + '">' + sign(row_.delta[them]) + '</b>',
+        'tot');
+
+    /* Anything out of the ordinary gets one line; a plain made bid gets none. */
+    function note(txt, cls) {
+      var d = document.createElement('div');
+      d.className = 'note ' + (cls || '');
+      d.innerHTML = txt;
+      notes.appendChild(d);
+    }
+    [[us, usName], [them, themName]].forEach(function (pair) {
+      var t = pair[0], d = row_.detail[t];
       d.nil.forEach(function (n) {
-        line('&nbsp;&nbsp;' + (n.blind ? 'Blind nil' : 'Nil') + ' by ' + G.SEAT_NAMES[n.seat],
-             (n.made ? 'made ' : 'failed ') + (n.points > 0 ? '+' : '') + n.points,
+        note(G.SEAT_NAMES[n.seat] + ' ' + (n.blind ? 'blind nil' : 'nil') + ' ' +
+             (n.made ? 'made' : 'failed') + ' <b>' + sign(n.points) + '</b>',
              n.made ? 'pos' : 'neg');
       });
-      if (d.madeBid === false) line('&nbsp;&nbsp;Set', '-' + (10 * (R.contractOf(st.bids[a]) + R.contractOf(st.bids[b]))), 'neg');
-      if (d.bagsGained) line('&nbsp;&nbsp;Bags', '+' + d.bagsGained);
-      if (d.bagPenalty) line('&nbsp;&nbsp;Ten bags', '-' + d.bagPenalty, 'neg');
-      line('&nbsp;&nbsp;Hand total', (row.delta[t] > 0 ? '+' : '') + row.delta[t],
-           row.delta[t] >= 0 ? 'pos' : 'neg');
+      if (d.madeBid === false) note(pair[1] + ' set <b>-' + (10 * contract(t)) + '</b>', 'neg');
+      if (d.bagPenalty) note(pair[1] + ' hit ten bags <b>-' + d.bagPenalty + '</b>', 'neg');
     });
-    $('res-score').textContent = row.after[us] + ' — ' + row.after[them];
-    $('res-title').textContent = row.gameOver
-      ? (row.winner === 'us' ? 'You win the game' : 'They win the game')
-      : 'Hand ' + row.handNo;
-    $('res-go').textContent = row.gameOver ? 'New game' : 'Next hand';
-    $('res-go').onclick = row.gameOver ? function () { show('ov-res', false); newGame(st.target); }
+
+    $('res-score').textContent = row_.after[us] + ' \u2014 ' + row_.after[them];
+    $('res-title').textContent = row_.gameOver
+      ? (row_.winner === 'us' ? 'You win the game' : 'They win the game')
+      : 'Hand ' + row_.handNo;
+    $('res-go').textContent = row_.gameOver ? 'New game' : 'Next hand';
+    $('res-go').onclick = row_.gameOver ? function () { show('ov-res', false); newGame(st.target); }
                                        : function () { show('ov-res', false); newHand(); };
     show('ov-res', true);
   }
@@ -349,40 +395,57 @@
   /* ---------- scorecard & log ---------- */
   function openScore() {
     var us = R.teamOf(G.HUMAN), them = 1 - us;
+    $('sc-us').textContent = G.SEAT_NAMES[us] + ' & ' + G.SEAT_NAMES[us + 2];
+    $('sc-them').textContent = G.SEAT_NAMES[them] + ' & ' + G.SEAT_NAMES[them + 2];
     var t = $('sc-body');
     t.innerHTML = '';
     if (!st.history.length) {
-      t.innerHTML = '<tr><td class="l" colspan="5">No hands played yet.</td></tr>';
+      t.innerHTML = '<tr><td class="l" colspan="3">No hands played yet.</td></tr>';
+    }
+    /* Two running totals and the swing that produced them.  Bids and tricks
+       live on the hand sheet, where they still mean something. */
+    function cell(row, team) {
+      var d = row.delta[team];
+      return '<td>' + row.after[team] +
+             ' <span class="d">' + (d > 0 ? '+' : '') + d + '</span></td>';
     }
     st.history.forEach(function (row) {
       var tr = document.createElement('tr');
-      if (row.detail[us].madeBid === false) tr.className = 'set';
-      tr.innerHTML =
-        '<td class="l">' + row.handNo + '</td>' +
-        '<td>' + G.bidText(row.bids[us]) + '+' + G.bidText(row.bids[us + 2]) + '</td>' +
-        '<td>' + (row.tricks[us] + row.tricks[us + 2]) + '</td>' +
-        '<td>' + (row.delta[us] > 0 ? '+' : '') + row.delta[us] + '</td>' +
-        '<td>' + row.after[us] + ' / ' + row.after[them] + '</td>';
+      tr.innerHTML = '<td class="l">' + row.handNo + '</td>' + cell(row, us) + cell(row, them);
       t.appendChild(tr);
     });
     show('ov-score', true);
   }
 
+  function trickLine(tk, i) {
+    var d = document.createElement('div');
+    var parts = tk.cards.map(function (x) {
+      return G.SEAT_NAMES[x.player] + ' ' + C.cardName(x.card);
+    });
+    d.innerHTML = '<b>' + (i + 1) + '.</b> ' + parts.join(' \u00b7 ') +
+                  ' &rarr; <b>' + G.SEAT_NAMES[tk.winner] + '</b>';
+    return d;
+  }
+
   function openLog() {
     var box = $('log-body');
     box.innerHTML = '';
-    if (st.phase !== 'play' && st.phase !== 'handEnd') {
-      box.innerHTML = '<div>Nothing played in this hand yet.</div>';
+    var playing = (st.phase === 'play' || st.phase === 'handEnd') &&
+                  (st.moves && st.moves.length);
+    if (!playing) {
+      /* Between hands, show the one that just finished rather than nothing. */
+      var past = st.history.length ? st.history[st.history.length - 1] : null;
+      $('log-title').textContent = past ? 'Hand ' + past.handNo : 'This hand';
+      if (!past || !past.plays || !past.plays.length) {
+        box.innerHTML = '<div>Nothing played yet.</div>';
+      } else {
+        past.plays.forEach(function (tk, i) { box.appendChild(trickLine(tk, i)); });
+      }
     } else {
+      $('log-title').textContent = 'Hand ' + st.handNo;
       var s = G.live(st);
       s.tricks.forEach(function (tk, i) {
-        var d = document.createElement('div');
-        var parts = tk.cards.map(function (x) {
-          return G.SEAT_NAMES[x.player] + ' ' + C.cardName(x.card);
-        });
-        d.innerHTML = '<b>' + (i + 1) + '.</b> ' + parts.join(' · ') +
-                      ' &rarr; <b>' + G.SEAT_NAMES[tk.winner] + '</b>';
-        box.appendChild(d);
+        box.appendChild(trickLine(tk, i));
       });
       if (s.trick.length) {
         var d2 = document.createElement('div');
@@ -390,7 +453,6 @@
           s.trick.map(function (x) { return G.SEAT_NAMES[x.player] + ' ' + C.cardName(x.card); }).join(' · ');
         box.appendChild(d2);
       }
-      if (!s.tricks.length && !s.trick.length) box.innerHTML = '<div>Nothing played yet.</div>';
     }
     show('ov-log', true);
   }
@@ -418,10 +480,12 @@
   function resume(saved) {
     st = saved;
     show('ov-start', false);
-    st.hideHand = false;
+    trickDim = false;
+    lastMoveCount = -1;
+    if (st.hideHand === undefined) st.hideHand = false;
     render();
     if (st.phase === 'bid') {
-      if (G.currentBidder(st) === G.HUMAN && !st.humanBlind) openBidSheet();
+      if (G.currentBidder(st) === G.HUMAN) openBidSheet();
       else runBidding();
     } else if (st.phase === 'play') { step(); }
     else if (st.phase === 'handEnd') { endHand(); }
@@ -446,9 +510,6 @@
       busy = false;
       newGame(st ? st.target : 500);
     };
-    $('blind-yes').onclick = function () { answerBlind(true); };
-    $('blind-no').onclick = function () { answerBlind(false); };
-
     var saved = G.load();
     var tgt = 500;
     document.querySelectorAll('#targetseg button').forEach(function (b) {

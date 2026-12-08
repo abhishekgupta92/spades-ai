@@ -91,9 +91,14 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 @keyframes fly-e{from{transform:translateX(34px) scale(.75);opacity:.2}}
 .slot.won{transform:scale(1.07)}
 .slot.won .card{box-shadow:0 0 0 2px var(--gold),0 6px 16px rgba(0,0,0,.5)}
-.trick-tag{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-  pointer-events:none;font-size:11px;color:var(--gold);font-weight:700;letter-spacing:.06em;
-  opacity:0;transition:opacity .25s}
+/* A finished trick stays on the table and dims, instead of vanishing. */
+.slot.ghost{opacity:.42;transform:scale(.9)}
+.slot.ghost.won{opacity:.62;transform:scale(.95)}
+/* Sits clear of the cards, under the trick, so all four stay readable. */
+.trick-tag{position:absolute;left:50%;top:100%;margin-top:9px;transform:translateX(-50%);
+  white-space:nowrap;pointer-events:none;font-size:11.5px;color:var(--gold);font-weight:700;
+  letter-spacing:.06em;background:rgba(0,0,0,.45);border-radius:10px;padding:3px 10px;
+  opacity:0;transition:opacity .22s}
 .trick-tag.show{opacity:1}
 
 /* ---------- cards ---------- */
@@ -148,12 +153,30 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   font-weight:800;font-size:17px;font-variant-numeric:tabular-nums}
 .bidgrid button:active,.bidgrid button.sel{background:var(--gold);color:#241c05}
 .bidgrid button.nil{grid-column:span 2;font-size:14px;background:rgba(216,180,90,.2)}
+.bidgrid.two{grid-template-columns:1fr 1fr}
+.bidgrid.two button{font-size:14.5px;padding:15px 0}
+.bidgrid.two button.nil{grid-column:span 1}
 .suggest{font-size:12px;color:var(--gold);text-align:center;margin-top:2px}
-table.sc{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
-table.sc th,table.sc td{padding:5px 4px;text-align:center;border-bottom:1px solid rgba(255,255,255,.08)}
+table.sc{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}
+table.sc th,table.sc td{padding:7px 4px;text-align:center;border-bottom:1px solid rgba(255,255,255,.08)}
 table.sc th{color:var(--dim);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.07em}
-table.sc td.l{text-align:left;color:var(--dim)}
-table.sc tr.set td{color:var(--danger)}
+table.sc th.us{color:var(--us)} table.sc th.them{color:var(--them)}
+table.sc td{font-weight:700}
+table.sc td.l{text-align:left;color:var(--dim);font-weight:400;font-size:12.5px;width:28px}
+table.sc .d{font-size:11px;font-weight:600;color:var(--dim);margin-left:2px}
+
+/* hand result — two columns, three numbers, nothing else */
+table.cmp{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-bottom:4px}
+table.cmp td{padding:7px 4px;text-align:center;font-size:16px;font-weight:700;
+  border-bottom:1px solid rgba(255,255,255,.07)}
+table.cmp td.l{text-align:left;color:var(--dim);font-size:12px;font-weight:400;
+  text-transform:uppercase;letter-spacing:.07em}
+table.cmp tr.head td{font-size:11px;font-weight:600;border-bottom:1px solid rgba(255,255,255,.14)}
+table.cmp .tm.us{color:var(--us)} table.cmp .tm.them{color:var(--them)}
+table.cmp tr.tot td{font-size:20px;border-bottom:none}
+.note{font-size:12.5px;color:var(--dim);padding:3px 0;text-align:center}
+.note b{font-variant-numeric:tabular-nums}
+.note.pos b{color:var(--us)} .note.neg b{color:var(--danger)}
 .log{max-height:38dvh;overflow:auto;font-size:12px;color:var(--dim);line-height:1.55}
 .log div{padding:2px 0;border-bottom:1px solid rgba(255,255,255,.05)}
 .log b{color:var(--ink);font-weight:600}

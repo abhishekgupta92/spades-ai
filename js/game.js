@@ -135,6 +135,10 @@
       handNo: st.handNo,
       bids: st.bids.slice(),
       tricks: s.tracker.tricksWon.slice(),
+      /* every trick of the hand, so the log can still show it afterwards */
+      plays: s.tricks.map(function (t) {
+        return { cards: t.cards.slice(), winner: t.winner };
+      }),
       delta: res.score.slice(),
       detail: res.detail,
       before: st.scores.slice(),
