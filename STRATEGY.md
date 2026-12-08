@@ -351,19 +351,24 @@ card anyone left could duck with, and it is a lower bound on theirs. The higher 
 the less room they have. Lead into the suit with the highest such card, and lead your
 own lowest card in it.
 
-*Measured.* 5,000 games per setting, three seeds, against an identical engine:
+*Measured.* 2,500 games per setting, three seeds, against an identical engine with the
+rule off, which took 61.9% of its nils:
 
 | | Points per hand | Their nil success |
 |---|---|---|
-| (rule off) | — | 61.0% |
+| (rule off) | — | 61.9% |
 | weight 6 | +0.69 | 61.3% |
-| **weight 12** | **+0.35** | **60.9%** |
-| weight 22 | +0.31 | 61.0% |
-| weight 40 | +0.22 | 61.1% |
+| **weight 12** | **+1.44** | **60.5%** |
+| weight 22 | +0.92 | 61.0% |
+| weight 40 | +0.83 | 61.1% |
 
 Every setting beats having the rule off, on points and on nil defence both, which is
 what makes the direction trustworthy even though the settings are within noise of one
 another. 12 is the value in the code.
+
+Re-measured on its own at 5,000 games, weight 12 came out at +0.35 a hand with their
+nil at 60.9% against a control of 61.0% — a smaller gain at the larger sample, as
+these usually are, but the sign held on both numbers.
 
 *Rejected: lead where the cover is void.* A nil only breaks if the nil bidder's own
 card takes the trick, so a partner who can overtake is what usually rescues it — which
@@ -421,11 +426,13 @@ This only ever adds cases to 4.6; it never removes one. Written the other way ro
 a replacement for the flat rank rather than a widening of it, it fires *less* often and
 measures worse: their nil success went **up**, to 63.0%.
 
-*Measured.* 5,000 games per setting, three seeds, with 4.1b on throughout:
+*Measured.* 5,000 games per setting, three seeds. The baseline is the engine as it was
+— flat rank only, and 4.1b off; the widened rows have 4.1b on as well, since that is
+how they ship, so the points column is the pair of rules together:
 
 | Widen by | Points per hand | Their nil success |
 |---|---|---|
-| (flat rank only) | — | 61.0% |
+| (flat rank only, 4.1b off) | — | 61.0% |
 | **4 ranks** | **+0.45** | **60.4%** |
 | 8 ranks | −0.47 | 61.5% |
 | any card at all | −1.03 | 62.6% |

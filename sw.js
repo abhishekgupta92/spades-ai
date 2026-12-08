@@ -6,7 +6,7 @@
  * means an installed copy never sees an update again; revalidating means a
  * deploy is picked up on the next load after the one that fetched it.  Bumping
  * CACHE forces the refresh immediately instead. */
-var CACHE = 'spades-ai-v3';
+var CACHE = 'spades-ai-v4';
 var ASSETS = [
   './', './index.html', './app.css', './manifest.webmanifest', './icon.svg',
   './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png',
