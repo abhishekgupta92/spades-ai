@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="theme-color" content="#0f3b2e">
+<meta name="description" content="Spades against a card-counting AI. Offline, no accounts, no network.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Spades</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+
+  <div class="topbar">
+    <div class="score">
+      <div class="team us"><div class="lbl">You &amp; Ivo</div><div class="val" id="us-val">0</div><div class="bags" id="us-bags">0 bags</div></div>
+      <div class="team them"><div class="lbl">Rhea &amp; Mara</div><div class="val" id="them-val">0</div><div class="bags" id="them-bags">0 bags</div></div>
+    </div>
+    <button class="iconbtn" id="btn-score" aria-label="Scorecard">&#9638;</button>
+    <button class="iconbtn" id="btn-log" aria-label="Game log">&#9776;</button>
+  </div>
+
+  <div class="table">
+    <div class="seat n" id="seat-2"><div class="name">Ivo</div><div class="pill">&mdash;</div></div>
+    <div class="seat w" id="seat-1"><div class="name">Rhea</div><div class="pill">&mdash;</div></div>
+    <div class="seat e" id="seat-3"><div class="name">Mara</div><div class="pill">&mdash;</div></div>
+
+    <div class="trick" id="trick">
+      <div class="slot n" id="slot-2"></div>
+      <div class="slot w" id="slot-1"></div>
+      <div class="slot e" id="slot-3"></div>
+      <div class="slot s" id="slot-0"></div>
+      <div class="trick-tag" id="trick-tag"></div>
+    </div>
+
+    <div class="seat s me" id="seat-0"><div class="pill">&mdash;</div><div class="name">You</div></div>
+  </div>
+
+  <div class="handwrap">
+    <div class="hint" id="hint"></div>
+    <div class="hand" id="hand"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- start -->
+<div class="ov hidden" id="ov-start">
+  <div class="sheet">
+    <h2>Spades</h2>
+    <div class="sub">You and Ivo against Rhea and Mara. Everything runs on this device.</div>
+    <div class="lbl" style="font-size:11px;color:var(--dim);letter-spacing:.1em;text-transform:uppercase">Play to</div>
+    <div class="seg" id="targetseg">
+      <button data-t="200">200</button><button data-t="300">300</button><button data-t="500" class="sel">500</button>
+    </div>
+    <button class="btn" id="start-new">New game</button>
+    <button class="btn ghost" id="start-resume">Resume</button>
+  </div>
+</div>
+
+<!-- bidding -->
+<div class="ov hidden" id="ov-bid">
+  <div class="sheet">
+    <h2>Your bid</h2>
+    <div class="sub" id="bid-sofar"></div>
+    <div class="bidgrid" id="bidgrid"></div>
+  </div>
+</div>
+
+<!-- blind nil offer -->
+<div class="ov hidden" id="ov-blind">
+  <div class="sheet">
+    <h2>Blind Nil?</h2>
+    <div class="sub">You are <b id="blind-gap">0</b> points behind, so you may bid Blind Nil before seeing your cards. Make it and you gain 200; take a single trick and you lose 200.</div>
+    <button class="btn" id="blind-no">No, deal me in</button>
+    <button class="btn ghost" id="blind-yes">Bid Blind Nil</button>
+  </div>
+</div>
+
+<!-- hand result -->
+<div class="ov hidden" id="ov-res">
+  <div class="sheet">
+    <h2 id="res-title">Hand</h2>
+    <div class="big" id="res-score">0 — 0</div>
+    <div id="res-body"></div>
+    <button class="btn" id="res-go">Next hand</button>
+  </div>
+</div>
+
+<!-- scorecard -->
+<div class="ov hidden" id="ov-score">
+  <div class="sheet">
+    <h2>Scorecard</h2>
+    <div class="sub">Your team's line, hand by hand.</div>
+    <table class="sc">
+      <thead><tr><th>#</th><th>Bid</th><th>Took</th><th>Hand</th><th>Score</th></tr></thead>
+      <tbody id="sc-body"></tbody>
+    </table>
+    <button class="btn ghost" data-close="ov-score">Close</button>
+  </div>
+</div>
+
+<!-- log -->
+<div class="ov hidden" id="ov-log">
+  <div class="sheet">
+    <h2>This hand</h2>
+    <div class="sub">Every trick, in order.</div>
+    <div class="log" id="log-body"></div>
+    <button class="btn ghost" data-close="ov-log">Close</button>
+  </div>
+</div>
+
+<script src="js/cards.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/counting.js"></script>
+<script src="js/bidding.js"></script>
+<script src="js/play.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/search.js"></script>
+<script src="js/game.js"></script>
+<script src="js/avatars.js"></script>
+<script src="js/ui.js"></script>
+<script>
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  });
+}
+</script>
+</body>
+</html>

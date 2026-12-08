@@ -1,0 +1,297 @@
+/* play.js — card selection.  STRATEGY.md sections 2 to 6.
+ *
+ * rankMoves(ctx) returns every legal card with a score and a one-line reason,
+ * best first.  A single ranked list is what lets search.js (section 7) decide
+ * whether the top choice is clear enough to play without thinking further.
+ *
+ * ctx = {
+ *   hand, seat, trick, tracker, bids, spadesBroken,
+ *   bags: { us, them }
+ * }
+ */
+(function (root) {
+  'use strict';
+  var C = root.cards, R = root.rules, CT = root.counting;
+  var SPADES = C.SPADES, A = 12, K = 11, Q = 10;
+
+  /* 0.2 — what one more overtrick is worth, in points. */
+  function bagCost(bags) { return bags >= 9 ? 99 : (bags >= 6 ? 4 : -1); }
+
+  /* Tunable play constants, fitted by sim/tune.js. */
+  var play_params = {
+    partnerShare: 0.45      /* 6.2 — tricks we credit partner with when judging a set */
+  };
+
+  /* ---- 6.1 situation ---------------------------------------------------- */
+  function situation(ctx) {
+    var pp = ctx.playParams || play_params;
+    var me = ctx.seat, pa = R.partnerOf(me);
+    var o1 = (me + 1) & 3, o2 = (me + 3) & 3;
+    var tw = ctx.tracker.tricksWon;
+    var bids = ctx.bids;
+
+    var selfNil = R.isNilBid(bids[me]) && tw[me] === 0;
+    var coverNil = R.isNilBid(bids[pa]) && tw[pa] === 0;
+    var attackNil = -1;
+    if (R.isNilBid(bids[o1]) && tw[o1] === 0) attackNil = o1;
+    else if (R.isNilBid(bids[o2]) && tw[o2] === 0) attackNil = o2;
+
+    var teamBid = R.contractOf(bids[me]) + R.contractOf(bids[pa]);
+    var oppBid = R.contractOf(bids[o1]) + R.contractOf(bids[o2]);
+    var need = teamBid - (tw[me] + tw[pa]);
+    var oppNeed = oppBid - (tw[o1] + tw[o2]);
+    var tricksLeft = 13 - ctx.tracker.trickNo;
+    /* 6.2 — they can still be set only if we could actually take the tricks it
+     * needs.  We must win tricksLeft - oppNeed + 1 of what is left.  Measure
+     * that against the winners we can see, plus a share for partner. */
+    var mustTake = tricksLeft - oppNeed + 1;
+    var mySure = CT.sureWinners(ctx.tracker, ctx.hand);
+    var reach = mySure + Math.ceil(tricksLeft * pp.partnerShare);
+    var canSetOpp = oppNeed > 0 && oppNeed <= tricksLeft && mustTake <= reach;
+
+    var mode;
+    if (need > 0 && need <= tricksLeft) mode = 'NEED';
+    else if (canSetOpp) mode = 'SET';                      /* 6.2 */
+    else mode = 'DUCK';                                    /* 6.3 */
+
+    return {
+      me: me, partner: pa, opps: [o1, o2],
+      selfNil: selfNil, coverNil: coverNil, attackNil: attackNil,
+      need: need, oppNeed: oppNeed, tricksLeft: tricksLeft,
+      canSetOpp: canSetOpp, mode: mode,
+      bagCost: bagCost(ctx.bags ? ctx.bags.us : 0),
+      desperate: need > 0 && need >= tricksLeft
+    };
+  }
+
+  /* ---- helpers ---------------------------------------------------------- */
+  function lowestOf(cards) {
+    var b = cards[0];
+    for (var i = 1; i < cards.length; i++) if (C.rankOf(cards[i]) < C.rankOf(b)) b = cards[i];
+    return b;
+  }
+
+  function seatPlayed(trick, p) {
+    for (var i = 0; i < trick.length; i++) if (trick[i].player === p) return trick[i].card;
+    return -1;
+  }
+
+  /* Danger of holding this card if you are trying to win nothing (2.3). */
+  function nilDanger(ctx, card) {
+    var s = C.suitOf(card), r = C.rankOf(card);
+    var L = C.suitLength(ctx.hand, s);
+    var d = r * 2;
+    if (s === SPADES) d += 10;                 /* 2.5 — spades go first */
+    if (L <= 2 && r >= 9) d += 6;              /* unguarded honour */
+    if (L >= 5) d -= 3;                        /* plenty of cover below it */
+    return d;
+  }
+
+  /* ---- 5.1 / 2.4 / 3.2 / 4.1 leading ------------------------------------ */
+  function rankLead(ctx, sit, legal) {
+    var out = [], i;
+    var tr = ctx.tracker, hand = ctx.hand;
+    var lowestInSuit = {};
+    for (i = 0; i < 4; i++) {
+      var cs = C.suitCards(hand, i);
+      if (cs.length) lowestInSuit[i] = cs[0];
+    }
+
+    for (i = 0; i < legal.length; i++) {
+      var card = legal[i];
+      var s = C.suitOf(card), r = C.rankOf(card);
+      var L = C.suitLength(hand, s);
+      var boss = CT.isBoss(tr, hand, card);
+      var score = 0, why = '';
+
+      if (sit.selfNil) {
+        /* 2.4 lead the lowest card of the safest suit; never a spade if avoidable */
+        var mine = C.suitCards(hand, s);
+        var maxRank = C.rankOf(mine[mine.length - 1]);
+        score = 400 - maxRank * 12 - L * 3;
+        if (card !== lowestInSuit[s]) score -= 300;
+        if (s === SPADES) score -= 250;
+        why = 'nil: lowest card of my safest suit';
+
+      } else if (sit.coverNil) {
+        /* 3.2 lead winners so the nil can dump; 3.4 avoid suits partner is void in */
+        score = (boss ? 300 : 0) + r * 6;
+        if (tr.voids[sit.partner][s]) score -= 120;        /* 3.4 */
+        else score += 40;
+        if (s === SPADES) {
+          var so = CT.spadesOut(tr, hand);
+          if (r > so.high && tr.trickNo < 9) score -= 220; /* 3.5 keep the top spade */
+          else score -= 30;
+        }
+        why = 'covering nil: lead a winner so partner can discard';
+
+      } else if (sit.attackNil >= 0) {
+        /* 4.1 / 4.2 lead low, into a suit the nil bidder must follow */
+        score = 300 - r * 10 + L * 6;
+        if (tr.voids[sit.attackNil][s]) score -= 150;      /* 4.2 */
+        if (s === SPADES) {
+          score -= 60;
+          if (C.suitLength(hand, SPADES) >= 5) score += 140;  /* 4.4 strip the cover */
+        }
+        if (tr.trickNo < 7 && r === 0) score -= 40;        /* 4.5 save the deuce */
+        why = 'attacking nil: low lead to force them in';
+
+      } else if (sit.mode === 'DUCK') {
+        /* 5.1.6 lead something that cannot win */
+        score = 300 - r * 8;
+        if (boss) score -= 400;
+        if (s === SPADES) score -= 90;
+        var hiOut = CT.highestOutstanding(tr, hand, s);
+        if (hiOut > r) score += 60;                        /* somebody can take it */
+        why = 'bid is made: lead a card that will lose';
+
+      } else if (sit.mode === 'SET') {
+        score = (boss ? 320 : 0) + r * 7;
+        if (s === SPADES) {
+          var so2 = CT.spadesOut(tr, hand);
+          score += (r > so2.high) ? 120 : -60;
+        }
+        why = 'setting them: take tricks away';
+
+      } else {
+        /* NEED — 5.1.1 to 5.1.5 */
+        var slen = C.suitLength(hand, SPADES);
+        var spadesOut = CT.spadesOut(tr, hand);
+        score = r * 2 + L * 3;
+        if (s !== SPADES) {
+          if (r === A && tr.trickNo < 4) { score += 170 - L * 8; why = '5.1.1 cash a side ace early'; }
+          else if (boss) { score += 120; why = '5.1.3 cash a winner'; }
+          else { score += 60 - r * 5 + L * 6; why = '5.1.4 low from length'; }
+        } else {
+          /* 5.1.2 spades only from length or from the top */
+          var topTwo = (r > spadesOut.high);
+          if (slen >= 5 || (topTwo && slen >= 4)) {
+            score += 130 + r * 3; why = '5.1.3 draw trumps, I am long in spades';
+          } else if (topTwo && sit.desperate) {
+            score += 110; why = 'cash the top spade, we need every trick';
+          } else if (!topTwo && slen >= 3 && r >= Q && spadesOut.high === A) {
+            score += 40; why = '5.1.5 force out the ace of spades';
+          } else {
+            score -= 140; why = '5.1.2 too early to lead spades';
+          }
+        }
+      }
+      out.push({ card: card, score: score, why: why });
+    }
+    out.sort(function (a, b) { return b.score - a.score; });
+    return out;
+  }
+
+  /* ---- 5.2 / 5.3 / 5.4 / 5.5 following ---------------------------------- */
+  function rankFollow(ctx, sit, legal) {
+    var tr = ctx.tracker, hand = ctx.hand, trick = ctx.trick;
+    var led = C.suitOf(trick[0].card);
+    var pos = trick.length;                       /* 1 = second hand ... 3 = fourth */
+    var winner = R.trickWinner(trick);
+    var winCard = R.winningCard(trick);
+    var partnerWinning = winner === sit.partner;
+    var canFollow = C.suitLength(hand, led) > 0;
+    var i, card;
+
+    var partnerPlayed = seatPlayed(trick, sit.partner) >= 0;
+    var nilPlayed = sit.attackNil >= 0 ? seatPlayed(trick, sit.attackNil) >= 0 : false;
+    var nilWinning = sit.attackNil >= 0 && winner === sit.attackNil;
+
+    /* is the card holding the trick unbeatable by anything still unseen? */
+    var partnerCardBoss = partnerWinning &&
+      (C.suitOf(winCard) === SPADES ? CT.isBoss(tr, hand, winCard)
+                                    : (CT.isBoss(tr, hand, winCard) &&
+                                       CT.spadesOut(tr, hand).count === 0));
+
+    /* ---- do we want this trick? ---- */
+    var want, reason;
+    if (sit.selfNil) { want = false; reason = '2.1 nil: stay under'; }
+    else if (sit.coverNil) {
+      if (partnerPlayed && partnerWinning) { want = true; reason = '3.1 overtake my nil partner'; }
+      else if (!partnerPlayed) { want = true; reason = '3.1 win it so partner can dump'; }
+      else { want = false; reason = '3.1 partner is already safe'; }
+    }
+    else if (nilWinning) { want = false; reason = '4.3 duck under their nil'; }
+    else if (sit.mode === 'DUCK') { want = false; reason = '5.4.3 bid is made, no more bags'; }
+    else if (partnerCardBoss) { want = false; reason = '5.3.2 partner has it won'; }
+    else if (pos === 3 && partnerWinning) { want = false; reason = '5.4.1 partner wins it'; }
+    else if (sit.mode === 'SET') { want = true; reason = '6.2 take it, they can still be set'; }
+    else if (pos === 1) {
+      /* 5.2 second hand low, with the two exceptions */
+      var bossHere = false;
+      for (i = 0; i < legal.length; i++) if (R.beats(legal[i], trick) && CT.isBoss(tr, hand, legal[i])) bossHere = true;
+      if (!canFollow && C.suitLength(hand, SPADES) > 0) { want = true; reason = '5.5.1 ruff, we need tricks'; }
+      else if (bossHere) { want = true; reason = '5.2.2 take it with the boss card'; }
+      else if (tr.voids[sit.partner][led]) { want = true; reason = '5.2.3 partner is void, it is on me'; }
+      else if (sit.desperate) { want = true; reason = 'we need every remaining trick'; }
+      else { want = false; reason = '5.2.1 second hand low'; }
+    }
+    else if (pos === 2) { want = true; reason = '5.3.1 third hand high'; }
+    else { want = !partnerWinning; reason = want ? '5.4.2 win it cheaply' : '5.4.1 partner wins it'; }
+
+    /* Shedding: when a trick is lost or already ours, dump the dangerous card. */
+    var shed = sit.selfNil || sit.mode === 'DUCK' ||
+               (pos === 3 && partnerWinning && sit.mode !== 'NEED');
+
+    var out = [];
+    for (i = 0; i < legal.length; i++) {
+      card = legal[i];
+      var r = C.rankOf(card), s = C.suitOf(card);
+      var wins = R.beats(card, trick);
+      var score, why;
+
+      if (want) {
+        if (wins) {
+          score = 1000 - r * 4;                       /* 5.3.4 / 5.4.2 cheapest winner */
+          if (s === SPADES && led !== SPADES) {
+            score -= 10;                              /* 5.5.2 lowest ruff, slight cost */
+            if (sit.coverNil && r > CT.spadesOut(tr, hand).high && tr.trickNo < 9) score -= 300; /* 3.5 */
+          }
+          why = reason;
+        } else {
+          score = 200 - r * 6;                        /* cannot win: keep it cheap */
+          if (!canFollow && s === SPADES) score -= 150;  /* 5.5.4 do not waste a spade */
+          why = 'cannot win this trick';
+        }
+      } else {
+        if (!wins) {
+          score = 900;
+          if (sit.selfNil)      score += nilDanger(ctx, card);        /* 2.1 / 2.3 */
+          else if (shed)        score += r * 5 + C.suitLength(hand, s) * 2;  /* 5.4.3 / 5.6.2 */
+          else                  score += 60 - r * 5;                  /* keep winners back */
+          if (!canFollow) {
+            /* 5.6.1 free discard: short suits first, never an ace or guarded king */
+            var L = C.suitLength(hand, s);
+            if (!shed && !sit.selfNil) {
+              score += (5 - Math.min(L, 5)) * 8;
+              if (r === A) score -= 220;
+              if (r === K && L >= 2) score -= 120;
+              if (s === SPADES) score -= 200;         /* keep ruffers */
+            }
+          }
+          why = reason;
+        } else {
+          /* forced to win, or every card beats it: 2.2 play the lowest */
+          score = 100 - r * 8;
+          why = sit.selfNil ? '2.2 forced: lowest, hope to be overtaken' : 'unwanted winner';
+        }
+      }
+      out.push({ card: card, score: score, why: why });
+    }
+    out.sort(function (a, b) { return b.score - a.score; });
+    return out;
+  }
+
+  function rankMoves(ctx) {
+    var sit = situation(ctx);
+    var legal = R.legalMoves(ctx.hand, ctx.trick, ctx.spadesBroken);
+    if (legal.length === 1) return [{ card: legal[0], score: 0, why: 'only legal card' }];
+    return ctx.trick.length === 0 ? rankLead(ctx, sit, legal) : rankFollow(ctx, sit, legal);
+  }
+
+  /* The pure heuristic policy, used directly for rollouts (7.3). */
+  function greedy(ctx) { return rankMoves(ctx)[0].card; }
+
+  root.play = { situation: situation, rankMoves: rankMoves, greedy: greedy, bagCost: bagCost, params: play_params };
+})(typeof globalThis !== 'undefined' ? (globalThis.SP = globalThis.SP || {}) : (this.SP = this.SP || {}));
+if (typeof module !== 'undefined') module.exports = globalThis.SP.play;

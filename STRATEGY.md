@@ -1,0 +1,460 @@
+# Spades strategy, written as rules a machine can follow
+
+This document is the specification for the AI in this repository. Every rule below
+has a counterpart in `js/`, and the section headings are reproduced as comments in
+the code so the two stay in sync.
+
+The published Spades literature is informal and disagrees with itself on the exact
+numbers (one guide counts a King as 0.5 tricks, another as 0.75; one says a void is
+worth a trick, another says only if you hold three spades). So this document does two
+things: it states the *principles*, which are not in dispute, and it fixes the
+*constants*, which were chosen by principle and then tuned empirically with
+`sim/simulate.js`. Where a constant was changed by tuning, it says so.
+
+Scoring assumed throughout: make your bid for `10 x bid`, `+1` per overtrick ("bag"),
+`-10 x bid` if set, `-100` for every 10 bags accumulated (and 10 bags are then
+subtracted), nil `±100`, blind nil `±200`. Game to 500 by default.
+
+---
+
+## 0. The objective function
+
+Every decision in this engine is ultimately scored by one number: the expected change
+in `ourScore - theirScore` over the rest of the hand. That matters because it settles
+arguments the guides leave open. Concretely the engine values:
+
+| Event | Point swing |
+|---|---|
+| Making a bid of `b` instead of being set | `20 x b` |
+| Setting the opponents who bid `b` | `20 x b` |
+| Taking one bag, when the team has 0-5 bags | `+1` |
+| Taking one bag, when the team has 6-8 bags | `-4` (it drags the 10-bag penalty closer) |
+| Taking the bag that makes 10 | `-99` |
+| Making nil | `+200` swing |
+
+**Rule 0.1 — Priority order.** Make our contract first. Set the opponents second.
+Shed bags third. These only conflict at the margin, and the table above resolves the
+margin: a bag is worth about `-4` on average, a set is worth `20 x b`, so taking two
+or three bags to set a 4-bid is always correct.
+
+**Rule 0.2 — Bag cost function.** The engine prices a bag as
+`bagCost(bags) = (bags >= 9) ? 99 : (bags >= 6 ? 4 : -1)`, where a negative cost means
+the bag is a small gain. This replaces the vague advice to "avoid bags" with a number
+that the play rules can compare against.
+
+---
+
+## 1. Bidding
+
+### 1.1 Hand evaluation
+
+The bid is an estimate of tricks, computed as a float and then rounded. It is the sum
+of four components.
+
+**Rule 1.1.1 — Spade honours.** Spades are trump, so a high spade is a trick unless a
+higher spade is also out. Length protects an honour from being stripped.
+
+| Card | Value | Condition |
+|---|---|---|
+| A♠ | 1.00 | always |
+| K♠ | 0.90 | spade length >= 2 |
+| K♠ | 0.50 | spade length == 1 (it will be flushed out by the ace) |
+| Q♠ | 0.70 | spade length >= 3 |
+| Q♠ | 0.30 | spade length < 3 |
+| J♠ | 0.35 | spade length >= 4 |
+| J♠ | 0.10 | spade length < 4 |
+
+**Rule 1.1.2 — Spade length.** Low spades win tricks once the honours are gone, so
+every spade past the fourth is close to a full trick. Tuned: the fourth spade alone is
+worth little, the fifth and beyond are worth a lot.
+
+```
+spadeLength = (len >= 4 ? 0.25 : 0) + max(0, len - 4) * 0.85
+```
+
+**Rule 1.1.3 — Side-suit honours.** A side-suit Ace is nearly a trick but can be
+ruffed; a King needs a guard.
+
+| Card | Value | Condition |
+|---|---|---|
+| A | 0.95 | always |
+| K | 0.65 | suit length >= 2 ("guarded") |
+| K | 0.25 | singleton King |
+| Q | 0.30 | suit length >= 3 |
+| Q | 0.10 | suit length == 2 |
+| Q | 0.00 | singleton Queen |
+
+**Rule 1.1.4 — Side-suit length.** A long side suit produces extra tricks by
+exhaustion, but only if you can regain the lead, so this is discounted heavily and
+scaled by whether the hand has any spade control.
+
+```
+sideLength = sum over side suits of max(0, len - 4) * 0.35
+```
+
+**Rule 1.1.5 — Shortness is only worth what you can ruff with.** This is where most
+beginner bidding goes wrong. A void is worthless if you have one spade, because the
+spade will be drawn. Shortness value is therefore capped by the number of *spare*
+spades — spades not already counted as winners in 1.1.1/1.1.2.
+
+```
+spare = max(0, spadeLen - ceil(spadeHonourTricks))
+ruffValue = min(rawShortness, spare * 0.9)
+rawShortness = per side suit: void -> 1.00, singleton -> 0.50, doubleton -> 0.10
+                               (each scaled by 0 if spadeLen < 2, 0.6 if spadeLen == 2, 1.0 if >= 3)
+```
+
+**Rule 1.1.6 — The raw bid** is the sum, with a small blanket discount because hand
+evaluation is systematically optimistic (opponents also hold cards):
+
+```
+raw = (spadeHonours + spadeLength + sideHonours + sideLength + ruffValue) * 0.95
+```
+
+### 1.2 Turning the estimate into a number
+
+**Rule 1.2.1 — Round conservatively by default.** It is better to bid 3 and take 4
+(one bag, `+1`) than to bid 4 and take 3 (set, `-40`). Default rounding threshold is
+`0.60`: round up only if the fraction is at least that.
+
+**Rule 1.2.2 — Round up when bags are dangerous.** At 6 or more bags, an overtrick is
+a liability, and bidding one extra converts a bag into contract points. Lower the
+rounding threshold to `0.40`. At 9 bags, lower it to `0.30`.
+
+**Rule 1.2.3 — Seat position.** The first player to bid has no information and should
+shade down; the last player knows all three other bids and can shade either way.
+
+```
+seat 1 (first to bid):  raw -= 0.15
+seat 2:                 raw -= 0.05
+seat 3, 4:              no adjustment
+```
+
+**Rule 1.2.4 — Partner's bid.** Players bidding third and fourth already know their
+partner's bid. If the partner bid 5 or more they have the hand under control, so shade
+down `0.15` (avoid a team total that can't be made). If the partner bid 0-1 — a weak
+hand or a nil — the burden is yours, so shade up `0.15`.
+
+**Rule 1.2.5 — Never bid zero by accident.** A non-nil bid is at least 1. If the
+evaluation says 0 and the hand does not qualify for nil (section 1.3), bid 1.
+
+**Rule 1.2.6 — Avoid making the board total exactly 13.** When all four bids sum to
+13, every trick is spoken for: nobody can take a bag, and the smallest misfit sets
+somebody. The player who makes the total 13 is the one taking that risk. So the last
+bidder, if their bid would make the total exactly 13, moves one off it — down if the
+raw fraction is below `0.6`, up otherwise.
+
+**Rule 1.2.7 — Board-state bidding.** Two end-of-game adjustments:
+- *We can win this hand.* If `10 x (ourScore-relevant bid)` would reach the target,
+  bid at least the number that gets us there, provided it is within 1 of the estimate.
+- *They are about to win.* If the opponents reach the target by simply making their
+  bid, we must set them. Bid up to 1 above the estimate, because taking tricks away
+  from them is now worth more than our own contract.
+
+### 1.3 Nil
+
+**Rule 1.3.1 — Veto conditions.** Never bid nil holding the A♠. Never bid nil with 5
+or more spades (you will be forced to win a trick late). Never bid nil if partner has
+already bid nil.
+
+**Rule 1.3.2 — Risk score.** Every card contributes risk. Nil is bid when the total
+risk is below a threshold.
+
+Spades:
+
+| Card | spadeLen<=2 | spadeLen==3 | spadeLen==4 |
+|---|---|---|---|
+| K♠ | 0.95 | 0.60 | 0.35 |
+| Q♠ | 0.60 | 0.35 | 0.15 |
+| J♠ | 0.30 | 0.15 | 0.05 |
+
+Plus `0.15` per spade beyond the third.
+
+Side suits, where `L` is that suit's length:
+
+| Card | L<=2 | L==3 | L>=4 |
+|---|---|---|---|
+| A | 1.00 | 0.90 | 0.80 |
+| K | 0.80 | 0.50 | 0.30 |
+| Q | 0.50 | 0.25 | 0.10 |
+| J | 0.20 | 0.08 | 0.03 |
+| 10 | 0.08 | 0.02 | 0.00 |
+
+**Rule 1.3.3 — Credits.** A void in a side suit is a discard outlet: `-0.35` each.
+A side suit of 5+ cards headed by a 9 or lower is a ducking machine: `-0.20`.
+
+**Rule 1.3.4 — Threshold.** Bid nil if `risk <= 0.85`. Adjust for the board:
+- behind by 150 or more: threshold `1.15` (take the gamble)
+- ahead by 150 or more: threshold `0.60` (protect the lead)
+- partner already bid 4 or more (strong cover): `+0.15`
+
+**Rule 1.3.5 — Blind nil.** Offered only when the team is behind by 100 or more, as
+the rules allow. The engine takes it only when behind by 200 or more *and* the
+opponents are within one good hand of the target — i.e. only when the alternative is
+losing anyway. Otherwise it declines. This is deliberately almost never.
+
+---
+
+## 2. Playing a nil (you bid it)
+
+The nil bidder's objective is a hard constraint, not a preference: never win a trick.
+
+**Rule 2.1 — Following suit: play the highest card that still loses.** If any card in
+the led suit is below the current winning card, play the *highest* such card. This
+sheds danger while staying safe. Playing the lowest card is the classic beginner error
+— it keeps the dangerous high card for later, when fewer cards remain to beat it.
+
+**Rule 2.2 — When every card in the suit beats the current winner, play the lowest.**
+You might still be overtaken by a player yet to play. The lowest of your winners
+maximises that chance.
+
+**Rule 2.3 — Discarding (void in the led suit): throw the highest dangerous card.**
+Never ruff. Rank the discards by danger — Aces first, then unguarded Kings, then
+Queens — and throw the most dangerous one. Prefer to dump from short suits, because
+emptying a suit creates another discard outlet.
+
+**Rule 2.4 — Leading: lead the lowest card of your safest suit.** Safety of a suit =
+the rank of its highest card. Break ties toward the shorter suit, to create voids
+faster. Never lead a spade while any side-suit card remains.
+
+**Rule 2.5 — Late-hand spade danger.** From trick 9 onward, if the only cards left are
+spades, lead the lowest and hope. Dumping spades earlier (Rule 2.3) is what prevents
+this, which is why spades are the first discard once the side-suit honours are gone.
+
+---
+
+## 3. Covering a partner's nil
+
+This is the half of nil play that decides games, and it is mostly about *taking
+tricks*, not avoiding them.
+
+**Rule 3.1 — Take every trick you safely can while the nil bidder still has to play.**
+If your nil partner has not yet played to this trick, win it if you can. A trick you
+win is a trick they can discard their worst card on.
+
+**Rule 3.2 — Lead high.** As the leader, lead your winners: Aces and guarded Kings in
+side suits. Every trick you win from the lead is a free discard for your partner. This
+is the opposite of normal play, where you lead low from length.
+
+**Rule 3.3 — Lead suits where the partner is dangerous, early.** If you can infer the
+partner holds a high card in a suit (they have not shown out of it, and the honours
+are unaccounted for), lead that suit while you still hold a winner in it, so they can
+throw the honour under your card.
+
+**Rule 3.4 — Do not lead a suit the partner is void in.** They would be free to
+discard anyway, so the trick is wasted cover. Prefer a suit where they must follow.
+
+**Rule 3.5 — Keep one high spade for the endgame.** The opponents' plan against a nil
+is to lead low cards late, when the nil bidder has nothing lower. Holding the highest
+outstanding spade lets you ruff in and take that trick. The engine will not spend the
+top remaining spade before trick 10 while covering, unless spending it wins a trick
+that the nil bidder would otherwise be forced to take.
+
+**Rule 3.6 — Abandon the cover when the nil is already dead.** If the nil bidder has
+taken a trick, the `-100` is locked in. Switch immediately to normal play and try to
+make your own contract — the cover rules will otherwise throw away the whole hand.
+
+**Rule 3.7 — Do not over-cover into a set.** If covering costs you your own contract
+and the nil is only `100` while your contract is `10 x bid` plus the set swing, compare
+them with the objective function in section 0. In practice covering wins unless your
+bid is 5 or more and the nil looks safe anyway.
+
+---
+
+## 4. Attacking an opponent's nil
+
+**Rule 4.1 — Lead low, from length.** Force the nil bidder to play. Low leads are what
+break nils: the bidder must either win or burn a card they needed later.
+
+**Rule 4.2 — Lead suits the nil bidder is likely long in.** Every card they are forced
+to follow with is one less duck in their hand.
+
+**Rule 4.3 — Duck under the nil bidder.** If the nil bidder has already played a card
+and it is currently winning the trick, do *not* beat it. Let them have it. This is the
+single highest-value play in the game: it converts `+100` for them into `-100`.
+
+**Rule 4.4 — Strip the cover.** Lead spades to pull the covering partner's trumps, so
+they cannot ruff in and rescue the nil bidder late.
+
+**Rule 4.5 — Save low cards for the endgame.** Keep deuces and threes. The last three
+tricks are when a nil bidder runs out of small cards, and a 2 led at trick 11 is often
+the whole hand.
+
+---
+
+## 5. Normal play
+
+### 5.1 Leading
+
+**Rule 5.1.1 — Cash side-suit Aces early.** An Ace is a trick now and a liability
+later, once somebody is void and ruffing. Lead side Aces in the first four tricks,
+shortest suit first (that suit gets ruffed soonest).
+
+**Rule 5.1.2 — Don't lead spades early unless you are long in them.** Leading spades
+spends your ruffing power and helps whoever holds the long spades. Lead spades only
+when you hold 5 or more, or when you hold the top two outstanding spades and want to
+draw trumps before cashing a long side suit.
+
+**Rule 5.1.3 — Draw trumps to protect length.** If you hold a 5-card side suit with
+winners, and you hold the top outstanding spades, lead spades until the opponents are
+out, then run the side suit. This is the main way a strong hand makes an overbid.
+
+**Rule 5.1.4 — Lead low from length when you need tricks but hold no winners.** You
+want to exhaust the suit so your later cards promote.
+
+**Rule 5.1.5 — Force out the high spades.** With KQ of spades and no Ace, lead a
+middle spade to make the Ace spend itself on a small trick, promoting your honours.
+
+**Rule 5.1.6 — When avoiding bags, lead your lowest card in the suit where opponents
+hold the most high cards.** Never lead a card the counting says is a winner.
+
+### 5.2 Second hand
+
+**Rule 5.2.1 — Second hand low.** Play the lowest card that cannot win. Your partner
+plays fourth and has the information to win cheaply.
+
+**Rule 5.2.2 — Exception: second hand high when the trick is already rich.** If the
+led card is an honour and the trick contains points you need, and you hold the boss
+card of the suit, take it now rather than let it be ruffed.
+
+**Rule 5.2.3 — Exception: second hand high when your partner is known to be void.**
+Then partner cannot win it for you and will have to ruff or discard.
+
+### 5.3 Third hand
+
+**Rule 5.3.1 — Third hand high.** Partner led; the fourth player is an opponent with
+the last word. Play high enough to win.
+
+**Rule 5.3.2 — Exception: partner is already winning with the boss card.** If the
+counting says partner's card cannot be beaten by the remaining cards in the suit, play
+low and keep your honour.
+
+**Rule 5.3.3 — Exception: bag avoidance.** If the contract is already made, play low
+and let the trick go.
+
+**Rule 5.3.4 — Play the cheapest winner.** If you are going to win, win with the
+lowest card that does it.
+
+### 5.4 Fourth hand
+
+**Rule 5.4.1 — Perfect information.** You see the whole trick. If your partner is
+winning, you never need to beat them.
+
+**Rule 5.4.2 — Win with the cheapest card that wins**, and only if you want the trick.
+
+**Rule 5.4.3 — When the trick is already yours and you do not want more tricks, throw
+your highest card.** This is the most underrated bag-management play in Spades. The
+trick is won regardless, so the discard is free, and every high card you shed is a bag
+you will not be forced to take later.
+
+### 5.5 Ruffing
+
+**Rule 5.5.1 — Ruff when you need tricks and nobody on your side is winning.**
+
+**Rule 5.5.2 — Ruff with the lowest spade that wins the trick.** Never over-ruff by
+more than necessary.
+
+**Rule 5.5.3 — Do not ruff your partner's winner.** If partner holds the trick and the
+counting says it is safe, discard instead.
+
+**Rule 5.5.4 — Do not under-ruff.** If an opponent has already ruffed with a spade you
+cannot beat, discard; spending a losing spade wastes a trick you might win later.
+
+**Rule 5.5.5 — Never ruff when avoiding bags.** Discard the highest card from the suit
+you most want to be void in.
+
+### 5.6 Discarding
+
+**Rule 5.6.1 — When you need tricks, discard from your shortest non-spade suit** to
+create a void you can ruff into, but never discard an Ace or a guarded King.
+
+**Rule 5.6.2 — When avoiding bags, discard your highest cards**, longest suit first,
+because those are the cards that will otherwise be forced to take tricks.
+
+---
+
+## 6. Counting and the endgame
+
+The engine maintains, after every card, a complete count:
+
+- **Cards played** by each player, and therefore the exact set of unseen cards.
+- **Voids.** The moment a player fails to follow suit, they are permanently void in
+  it. Marked for all four players, from every trick.
+- **Spades remaining**, and specifically the highest outstanding spade, which is a
+  guaranteed trick for whoever holds it.
+- **Tricks still needed** by each side: `bid - tricksWon`.
+- **Tricks remaining** in the hand.
+
+**Rule 6.1 — Mode selection.** Before every card, the engine classifies the position:
+
+| Mode | Condition |
+|---|---|
+| `NIL_SELF` | I bid nil and have not yet taken a trick |
+| `NIL_COVER` | partner bid nil and has not yet taken a trick |
+| `NIL_ATTACK` | an opponent bid nil and has not yet taken a trick |
+| `NEED` | our team still needs tricks to make its bid |
+| `SET` | our bid is made, and the opponents can still be set |
+| `DUCK` | our bid is made and the opponents cannot be set — pure bag avoidance |
+
+`NIL_SELF` outranks everything. `NIL_COVER` and `NIL_ATTACK` are evaluated alongside
+`NEED`, with the objective function in section 0 breaking ties.
+
+**Rule 6.2 — Can they still be set?** The opponents need `oppNeed` more tricks and
+`tricksLeft` remain. They are already set if `oppNeed > tricksLeft`. They can still be
+set if we can take `tricksLeft - oppNeed + 1` of the remaining tricks. The engine
+computes its guaranteed winners (highest outstanding cards it holds) to decide whether
+that is reachable; if it is, mode is `SET` and bags are ignored.
+
+**Rule 6.3 — Switch to `DUCK` the moment setting is impossible**, and from then on the
+only goal is to win zero further tricks.
+
+**Rule 6.4 — The last four tricks are solved, not guessed.** From the point where
+every player holds 5 or fewer cards, the engine stops trusting heuristics and runs a
+sampled search (section 7). At that depth the sampling is cheap and the results are
+close to exact.
+
+---
+
+## 7. The search layer
+
+Heuristics choose the candidate; search settles close calls.
+
+**Rule 7.1 — Candidate generation.** The rules above produce a *ranked* list of legal
+plays, not a single move. If the top candidate's heuristic score exceeds the second's
+by a clear margin, it is played immediately — no search, no latency.
+
+**Rule 7.2 — Consistent deal sampling.** When the margin is close, the engine samples
+complete deals of the unseen cards among the other three players, subject to:
+- each player receives exactly the number of cards they still hold,
+- no player receives a card in a suit they are known void in.
+
+Sampling assigns the most-constrained cards first and retries on failure.
+
+**Rule 7.3 — Rollout.** Each sampled deal is played to the end of the hand with a fast
+greedy policy (the mode rules above, without search), and scored with the *real*
+scoring function from section 0 — including the bag penalty. The candidate with the
+best mean score over samples wins.
+
+**Rule 7.4 — Budget.** The search runs under a wall-clock budget of 120 ms per
+decision, checked between samples, with a cap on sample count. On a phone this is
+below the threshold of noticing. Sample counts rise as the hand shortens, because
+rollouts get cheaper: roughly 190 samples at trick 5 and the 400 cap from trick 11 on.
+
+**Rule 7.5 — Determinism.** The sampler is seeded from the position itself, so the
+same position draws the same deals in the same order. At a fixed sample count the
+engine is therefore fully reproducible, which is how `sim/` runs it and what makes the
+numbers in the README repeatable. In the app the wall-clock budget can cut a search
+short on a slow device, so the move there is reproducible only for a given device
+speed — the heuristic ranking underneath it never varies.
+
+---
+
+## 8. What this engine deliberately does not do
+
+- **It does not signal.** Bridge-style carding conventions between partners are
+  excluded, because the human partner cannot be expected to read them.
+- **It does not cheat.** The AI sees only its own hand and the played cards. The
+  sampler draws from genuinely unseen cards. Every measurement in the README comes
+  from this same engine.
+- **It does not table-talk or vary by difficulty.** All three AI seats play the full
+  strength described here.
