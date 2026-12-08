@@ -167,6 +167,7 @@ table.sc th.us{color:var(--us)} table.sc th.them{color:var(--them)}
 table.sc td{font-weight:700}
 table.sc td.l{text-align:left;color:var(--dim);font-weight:400;font-size:12.5px;width:28px}
 table.sc .d{font-size:11px;font-weight:600;color:var(--dim);margin-left:2px}
+table.sc .d.bad{color:var(--danger)}
 
 /* hand result — two columns, three numbers, nothing else */
 table.cmp{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-bottom:4px}

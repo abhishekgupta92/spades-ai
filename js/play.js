@@ -23,7 +23,24 @@
     /* 4.6 — duck while their nil is yet to play, but only when the card holding
      * the trick is low enough that a duck might actually force them in.  This is
      * the highest rank worth ducking under; -1 turns the rule off. */
-    attackNilDuckMaxRank: 6
+    attackNilDuckMaxRank: 6,
+    /* 4.6b — the same rule, widened by what we have counted rather than left at
+     * a flat rank: also keep the trick low when the lowest card still
+     * unaccounted for in the led suit is within this many ranks of the card
+     * holding it, because then their nil has nothing to duck with either.
+     * 4 is the measured peak; 8 and "always" both make their nil easier.
+     * -1 keeps the flat rule alone. */
+    attackNilSlack: 4,
+    /* 4.1b — when leading at a nil, how hard to prefer the suit whose low cards
+     * are already gone.  0 is the old blind "lead low anywhere". */
+    attackEscapeWeight: 12,
+    /* 5.4.4 / 6.2 — two ways of refusing to chase a set in order to save bags.
+     * setBagVeto gives up once a bag is worth at least this much (4 = from six
+     * bags, 99 = from nine); setMargin demands that many tricks of daylight in
+     * the reachability test.  Both do cut bags and both lose points, so both
+     * ship switched off.  STRATEGY.md section 6.2 has the measurements. */
+    setBagVeto: 1000,
+    setMargin: 0
   };
 
   /* ---- 6.1 situation ---------------------------------------------------- */
@@ -51,11 +68,19 @@
     var mustTake = tricksLeft - oppNeed + 1;
     var mySure = CT.sureWinners(ctx.tracker, ctx.hand);
     var reach = mySure + Math.ceil(tricksLeft * pp.partnerShare);
-    var canSetOpp = oppNeed > 0 && oppNeed <= tricksLeft && mustTake <= reach;
+    var canSetOpp = oppNeed > 0 && oppNeed <= tricksLeft &&
+                    mustTake <= reach - pp.setMargin;
+
+    /* 5.4.4 — our bid is in.  Every further trick is a bag, and a bag stops
+     * being worth its point once the pile is deep: at that stage chasing a set
+     * is betting 10 points a trick against a 100-point penalty.  Take the
+     * contract and stop. */
+    var myBags = ctx.bags ? ctx.bags.us : 0;
+    var bagsBite = bagCost(myBags) >= pp.setBagVeto;
 
     var mode;
     if (need > 0 && need <= tricksLeft) mode = 'NEED';
-    else if (canSetOpp) mode = 'SET';                      /* 6.2 */
+    else if (canSetOpp && !bagsBite) mode = 'SET';         /* 6.2 */
     else mode = 'DUCK';                                    /* 6.3 */
 
     return {
@@ -94,6 +119,7 @@
   /* ---- 5.1 / 2.4 / 3.2 / 4.1 leading ------------------------------------ */
   function rankLead(ctx, sit, legal) {
     var out = [], i;
+    var pp = ctx.playParams || play_params;
     var tr = ctx.tracker, hand = ctx.hand;
     var lowestInSuit = {};
     for (i = 0; i < 4; i++) {
@@ -133,6 +159,13 @@
         /* 4.1 / 4.2 lead low, into a suit the nil bidder must follow */
         score = 300 - r * 10 + L * 6;
         if (tr.voids[sit.attackNil][s]) score -= 150;      /* 4.2 */
+        else {
+          /* 4.1b — a nil is only broken when they run out of small cards, so
+           * attack the suit whose small cards are already gone: the higher the
+           * lowest card still unaccounted for, the less room they have. */
+          var esc = CT.lowestOutstanding(tr, hand, s);
+          if (esc >= 0) score += esc * pp.attackEscapeWeight;
+        }
         if (s === SPADES) {
           score -= 60;
           if (C.suitLength(hand, SPADES) >= 5) score += 140;  /* 4.4 strip the cover */
@@ -186,6 +219,30 @@
     return out;
   }
 
+  /* 4.6 — can their nil still be made to take THIS trick?
+   *
+   * They avoid it by playing under the card that is holding the trick, which
+   * they can do only if they hold something lower in the led suit.  The lowest
+   * card nobody has seen is a lower bound on what they could duck with: if even
+   * that is at or above the winning card, every card they can legally play
+   * beats it and the trick is theirs.  A known void means they discard instead,
+   * and nothing we do here can touch them.
+   *
+   * This is a widening of the flat rank rule, not a replacement for it: the
+   * count only ever adds cases, because a trick above the flat threshold is
+   * still worth holding down when we can see they have nothing to duck with.
+   * attackNilSlack < 0 keeps the flat rule alone. */
+  function nilCanBeForced(ctx, sit, led, winCard) {
+    var pp = ctx.playParams || play_params;
+    var r = C.rankOf(winCard);
+    if (r <= pp.attackNilDuckMaxRank) return true;
+    if (pp.attackNilSlack < 0) return false;
+    if (ctx.tracker.voids[sit.attackNil][led]) return false;
+    var escape = CT.lowestOutstanding(ctx.tracker, ctx.hand, led);
+    if (escape < 0) return false;
+    return escape >= r - pp.attackNilSlack;
+  }
+
   /* ---- 5.2 / 5.3 / 5.4 / 5.5 following ---------------------------------- */
   function rankFollow(ctx, sit, legal) {
     var pp = ctx.playParams || play_params;
@@ -222,7 +279,7 @@
      * A broken nil is a 200-point swing, so this outranks our own contract
      * unless we need every remaining trick. */
     else if (sit.attackNil >= 0 && !nilPlayed && !sit.desperate &&
-             C.rankOf(winCard) <= pp.attackNilDuckMaxRank) {
+             nilCanBeForced(ctx, sit, led, winCard)) {
       want = false; keepLow = true;
       reason = '4.6 keep the trick low, their nil still has to play';
     }

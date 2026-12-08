@@ -63,6 +63,17 @@
   }
 
   /* Highest rank of `suit` still out there in someone else's hand, or -1. */
+  /* The lowest rank in a suit that is neither played nor in my hand: a lower
+     bound on the lowest card any other player can still follow with.  If it is
+     at or above the card holding the trick, nobody left can duck under it. */
+  function lowestOutstanding(t, myHand, suit) {
+    for (var r = 0; r <= 12; r++) {
+      var c = suit * 13 + r;
+      if (!t.played[c] && !inHand(myHand, c)) return r;
+    }
+    return -1;
+  }
+
   function highestOutstanding(t, myHand, suit) {
     for (var r = 12; r >= 0; r--) {
       var c = suit * 13 + r;
@@ -111,6 +122,7 @@
     newTracker: newTracker, cloneTracker: cloneTracker,
     noteCard: noteCard, noteTrickEnd: noteTrickEnd,
     unseen: unseen, highestOutstanding: highestOutstanding, isBoss: isBoss,
+    lowestOutstanding: lowestOutstanding,
     outstandingCount: outstandingCount, spadesOut: spadesOut,
     couldHold: couldHold, sureWinners: sureWinners, inHand: inHand
   };

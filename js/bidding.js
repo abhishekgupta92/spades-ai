@@ -24,6 +24,11 @@
     partnerNil: 0.10,
     nilThresh: 0.35,       /* 1.3.4 */
     blindNil: false,       /* 1.3.5 — measured as a losing play; see STRATEGY.md */
+    /* 1.2.8 — the books say bid up when an opponent goes nil, since only three
+     * players are contesting thirteen tricks.  Measured at 0.20, 0.35 and 0.55
+     * it costs about a third of a point a hand and does not dent their nil, so
+     * it ships at zero.  See STRATEGY.md section 1. */
+    oppNil: 0,
     nilBehind: 1.15,
     nilAhead: 0.60,
     spadeLen5: 0.85,       /* 1.1.2 */
@@ -120,6 +125,7 @@
     var target = ctx.target || 500;
     var partner = R.partnerOf(seat);
     var partnerBid = bids[partner];
+    var oppNil = R.isNilBid(bids[(seat + 1) & 3]) || R.isNilBid(bids[(seat + 3) & 3]);
     var pp = ctx.params || params;
     var ev = evaluate(hand, pp);
 
@@ -151,6 +157,9 @@
     } else if (partnerIsNil) {
       raw += pp.partnerNil;   /* we carry the contract and must cover */
     }
+
+    /* 1.2.8 their nil */
+    if (oppNil) raw += pp.oppNil;
 
     /* 1.2.1 / 1.2.2 rounding threshold */
     var thresh = pp.roundThresh;

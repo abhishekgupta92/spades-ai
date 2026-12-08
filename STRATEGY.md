@@ -259,6 +259,14 @@ need the win rate to go up, and it does not — the hands where it fires were mo
 lost already, which is the same reason it cannot rescue them. `params.blindNil` turns
 it back on for anyone who wants to re-run the experiment.
 
+*Rejected: bidding up against their nil.* With a nil on the table only three players
+are contesting thirteen tricks, so the usual advice is to bid one more — and the tricks
+you claim are the ones they have to duck, so it should be an attack as well as a bid.
+Measured at +0.20, +0.35 and +0.55 of a trick it is worth nothing: points per hand fell
+by about a third of a point at every setting, and their nil success did not improve
+(60.8%, 60.5%, 60.2% against 60.4% for the play rules alone). It does take fewer bags,
+because you bid closer to what you take — but you also get set more often for it.
+
 ---
 
 ## 2. Playing a nil (you bid it)
@@ -335,6 +343,35 @@ break nils: the bidder must either win or burn a card they needed later.
 **Rule 4.2 — Lead suits the nil bidder is likely long in.** Every card they are forced
 to follow with is one less duck in their hand.
 
+**Rule 4.1b — Lead where their escape cards have already gone.** "Lead low" says
+nothing about *which* suit. A nil is only ever broken when the bidder runs out of small
+cards, so attack the suit where the small cards are already accounted for. Take the
+lowest rank in each suit that is neither in your hand nor yet played: that is the best
+card anyone left could duck with, and it is a lower bound on theirs. The higher it is,
+the less room they have. Lead into the suit with the highest such card, and lead your
+own lowest card in it.
+
+*Measured.* 5,000 games per setting, three seeds, against an identical engine:
+
+| | Points per hand | Their nil success |
+|---|---|---|
+| (rule off) | — | 61.0% |
+| weight 6 | +0.69 | 61.3% |
+| **weight 12** | **+0.35** | **60.9%** |
+| weight 22 | +0.31 | 61.0% |
+| weight 40 | +0.22 | 61.1% |
+
+Every setting beats having the rule off, on points and on nil defence both, which is
+what makes the direction trustworthy even though the settings are within noise of one
+another. 12 is the value in the code.
+
+*Rejected: lead where the cover is void.* A nil only breaks if the nil bidder's own
+card takes the trick, so a partner who can overtake is what usually rescues it — which
+suggests attacking suits that partner cannot win. It does not work: at weights 50, 110
+and 200 the attack got steadily *worse* (their nil success 60.7%, 61.2%, 61.3% against
+60.9% for the escape rule alone). Steering the lead by the cover's holdings costs more
+in leads mis-chosen than it gains in rescues denied.
+
 **Rule 4.3 — Duck under the nil bidder.** If the nil bidder has already played a card
 and it is currently winning the trick, do *not* beat it. Let them have it. This is the
 single highest-value play in the game: it converts `+100` for them into `-100`.
@@ -370,6 +407,31 @@ with the rule switched off:
 Ducking under anything at all is worth almost nothing; ducking under a small card is
 worth a little over two points a hand. The curve has a clear peak rather than a
 monotone trend, which is the sign that the effect is real and not noise.
+
+**Rule 4.6b — and widen that threshold with what you have counted.** The flat rank is a
+stand-in for the real question, which is whether *they* can get under the card holding
+the trick. Sometimes they cannot even when an honour is winning: if every card in the
+led suit below the ace is either in your hand or already played, their nil has nothing
+small left and holding the trick down still forces them. So keep the trick low when
+either the flat rank applies **or** the lowest card still unaccounted for in that suit
+is within four ranks of the card holding the trick. A known void in the led suit turns
+the rule off — they will simply discard, and nothing you do here can reach them.
+
+This only ever adds cases to 4.6; it never removes one. Written the other way round, as
+a replacement for the flat rank rather than a widening of it, it fires *less* often and
+measures worse: their nil success went **up**, to 63.0%.
+
+*Measured.* 5,000 games per setting, three seeds, with 4.1b on throughout:
+
+| Widen by | Points per hand | Their nil success |
+|---|---|---|
+| (flat rank only) | — | 61.0% |
+| **4 ranks** | **+0.45** | **60.4%** |
+| 8 ranks | −0.47 | 61.5% |
+| any card at all | −1.03 | 62.6% |
+
+The same inverted U as 4.6 itself, and for the same reason: duck too freely and you are
+simply giving away tricks to a bidder who had a small card all along.
 
 **Rule 4.5 — Save low cards for the endgame.** Keep deuces and threes. The last three
 tricks are when a nil bidder runs out of small cards, and a 2 led at trick 11 is often
@@ -506,6 +568,26 @@ mode is `DUCK`.
 whenever the opponents had not yet made their bid, and then chased sets it could never
 reach — which is simply a machine for collecting bags. It was taking three bag
 penalties per game, 300 points thrown away.
+
+*Rejected: being stingier still.* The natural next thought is that once your own
+contract is in, a trick you take is a bag, so you should stop chasing sets at all and
+just nail the bid. It does exactly what you would expect to the bag count — and it
+loses. Four ways of tightening it were measured over 5,000 games each, three seeds,
+against an identical engine:
+
+| | Points per hand | Bags per hand, us / them | Bag penalties |
+|---|---|---|---|
+| (as it ships) | — | 1.42 / 1.41 | — |
+| stop chasing a set from six bags | −0.60 | 1.36 / 1.45 | −8.7% |
+| stop chasing a set from three bags | −1.31 | 1.25 / 1.53 | −25% |
+| require one trick of daylight first | −0.17 | 1.35 / 1.46 | −11% |
+| require two tricks of daylight first | −0.79 | 1.30 / 1.50 | −18% |
+
+The trade is real and it is monotone: every step towards caution takes fewer bags and
+scores fewer points. It is not close either — the cheapest version still gives up a
+sixth of a point a hand for an eighth of the bag penalties. A set is worth ten times
+the bid plus the contract it denies, and that outruns the bags it costs to chase. The
+engine keeps chasing.
 
 **Rule 6.3 — Switch to `DUCK` the moment setting is impossible**, and from then on the
 only goal is to win zero further tricks.

@@ -114,6 +114,26 @@ published advice or my own first draft:
   under anything at all is worth nothing; ducking only when an 8 or lower holds the
   trick is worth 2.3 points a hand and drops their nil success from 63.9% to 59.9%.
 
+- **Attack a nil by where its escapes have gone, not just by leading low** (§4.1b,
+  §4.6b). "Lead low" says nothing about which suit. Scoring each suit by the lowest
+  rank neither in your hand nor yet played — the best card anyone left could duck with
+  — and attacking the highest one, then widening the duck rule by the same count,
+  is worth half a point a hand and takes their nil success down again.
+
+Three more ideas were measured and thrown away, which is the point of having a
+simulator:
+
+- **Bidding up when an opponent goes nil.** Only three players are contesting thirteen
+  tricks, so the books say bid one more. It costs about a third of a point a hand at
+  every setting tried and does not dent their nil success.
+- **Leading where the nil's partner is void**, so they cannot overtake and rescue it.
+  Monotonically worse the harder it was applied.
+- **Stopping once your contract is in, to save bags.** This is the one that sounds
+  most obviously right. It does cut bags — four different versions cut bag penalties
+  by 9% to 25% — and every one of them lost points, from 0.17 to 1.31 a hand. A set is
+  worth ten times the bid plus the contract it denies, and that outruns the bags it
+  costs to chase. The numbers are in STRATEGY.md §6.2.
+
 And two tuned constants came out against the guides: do not shade the first bidder
 down, and do not bid up behind a partner's nil. Both are explained where they appear.
 

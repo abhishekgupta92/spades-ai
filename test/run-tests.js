@@ -273,6 +273,79 @@ function c(suit, rankName) { return suit * 13 + C.RANK_NAMES.indexOf(rankName); 
      P.greedy(ctxWith(c(HEART,'Q'))), c(HEART,'K'));
 })();
 
+/* ---------------- counting: the lowest card still unaccounted for ------- */
+(function () {
+  var t = CT.newTracker();
+  var hand = [c(HEART,'2'), c(HEART,'K')];
+  eq('lowestOutstanding skips my own cards', CT.lowestOutstanding(t, hand, HEART),
+     C.RANK_NAMES.indexOf('3'));
+  t.played[c(HEART,'3')] = true; t.played[c(HEART,'4')] = true;
+  eq('lowestOutstanding skips played cards', CT.lowestOutstanding(t, hand, HEART),
+     C.RANK_NAMES.indexOf('5'));
+})();
+
+/* ---------------- 4.6 widened: duck when they have nothing to duck with -- */
+(function () {
+  /* A queen is holding the trick, which the flat rank rule will not duck under.
+     But every heart below the ace is either mine or already played, so their
+     nil cannot get under it either: holding the trick down still forces them. */
+  function ctxWith(pp) {
+    var t = CT.newTracker();
+    t.trickNo = 6; t.tricksWon = [1, 0, 1, 1];        /* seat 1's nil is alive */
+    ['3','4','5','6','7','8','10','J','Q'].forEach(function (n) {
+      t.played[c(HEART, n)] = true;
+    });
+    return {
+      hand: [c(HEART,'K'), c(HEART,'9'), c(HEART,'2')], seat: 0,
+      trick: [{ player: 2, card: c(HEART,'3') }, { player: 3, card: c(HEART,'Q') }],
+      tracker: t, bids: [3, 'nil', 3, 3], spadesBroken: false,
+      bags: { us: 0, them: 0 }, playParams: pp
+    };
+  }
+  var flat = Object.assign({}, P.params, { attackNilSlack: -1 });
+  var wide = Object.assign({}, P.params, { attackNilSlack: 0 });
+  eq('4.6 the flat rank rule alone takes the queen',
+     P.greedy(ctxWith(flat)), c(HEART,'K'));
+  eq('4.6 counting shows they cannot duck either, so leave it low',
+     P.greedy(ctxWith(wide)), c(HEART,'2'));
+})();
+
+/* ---------------- 4.1b lead where their escape cards are gone ----------- */
+(function () {
+  var t = CT.newTracker();
+  /* diamonds below the king are all accounted for; clubs are wide open */
+  ['3','4','6','8','9','10','J','Q'].forEach(function (n) { t.played[c(DIA, n)] = true; });
+  var hand = [c(CLUB,'2'), c(CLUB,'5'), c(CLUB,'7'),
+              c(DIA,'2'),  c(DIA,'5'),  c(DIA,'7')];
+  function ctx(w) {
+    return { hand: hand, seat: 0, trick: [], tracker: t,
+             bids: [3, 'nil', 3, 3], spadesBroken: true, bags: { us: 0, them: 0 },
+             playParams: Object.assign({}, P.params, { attackEscapeWeight: w }) };
+  }
+  ok('4.1b with no escape weight the two suits are interchangeable',
+     C.suitOf(P.greedy(ctx(0))) === CLUB || C.suitOf(P.greedy(ctx(0))) === DIA);
+  eq('4.1b attack the suit whose small cards are gone',
+     C.suitOf(P.greedy(ctx(12))), DIA);
+})();
+
+/* ---------------- 5.4.4 a deep bag pile ends the chase ------------------ */
+(function () {
+  var t = CT.newTracker();
+  t.trickNo = 6; t.tricksWon = [3, 0, 3, 0];          /* our six are in, theirs are not */
+  var ctx = {
+    hand: [c(HEART,'A'), c(CLUB,'A'), c(DIA,'4')], seat: 0, trick: [], tracker: t,
+    bids: [3, 3, 3, 3], spadesBroken: true, bags: { us: 0, them: 0 }
+  };
+  var veto = Object.assign({}, P.params, { setBagVeto: 4 });
+  ctx.playParams = veto;
+  eq('5.4.4 with no bags, chase the set', P.situation(ctx).mode, 'SET');
+  ctx.bags = { us: 6, them: 0 };
+  eq('5.4.4 six bags deep, take the contract and stop', P.situation(ctx).mode, 'DUCK');
+  ctx.playParams = Object.assign({}, P.params, { setBagVeto: 1000 });
+  eq('5.4.4 the veto is what stops it, not the bags alone',
+     P.situation(ctx).mode, 'SET');
+})();
+
 /* ---------------- 5.1.1 / 5.1.2 opening leads ---------------- */
 (function () {
   var t = CT.newTracker();

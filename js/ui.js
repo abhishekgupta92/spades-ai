@@ -436,8 +436,10 @@
        live on the hand sheet, where they still mean something. */
     function cell(row, team) {
       var d = row.delta[team];
+      /* a hand that went backwards should be findable at a glance */
       return '<td>' + row.after[team] +
-             ' <span class="d">' + (d > 0 ? '+' : '') + d + '</span></td>';
+             ' <span class="d' + (d < 0 ? ' bad' : '') + '">' +
+             (d > 0 ? '+' : '') + d + '</span></td>';
     }
     st.history.forEach(function (row) {
       var tr = document.createElement('tr');
@@ -537,8 +539,16 @@
     ['ov-score', 'ov-log'].forEach(function (id) {
       $(id).addEventListener('click', function (e) { if (e.target === $(id)) show(id, false); });
     });
-    $('sc-newgame').onclick = function () {
-      if (!confirm('Abandon this game and start a new one?')) return;
+    /* Two taps rather than a browser confirm(), which cannot be styled and in
+       a standalone window announces the site like an error. */
+    var abandon = $('sc-newgame'), abandonLabel = abandon.textContent, armed = 0;
+    abandon.onclick = function () {
+      if (!armed) {
+        armed = setTimeout(function () { armed = 0; abandon.textContent = abandonLabel; }, 3000);
+        abandon.textContent = 'Tap again to abandon';
+        return;
+      }
+      clearTimeout(armed); armed = 0; abandon.textContent = abandonLabel;
       show('ov-score', false);
       G.clear();
       busy = false;
