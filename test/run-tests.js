@@ -229,6 +229,101 @@ function c(suit, rankName) { return suit * 13 + C.RANK_NAMES.indexOf(rankName); 
   ok('7.2 sampled deals respect voids and hand sizes', okAll);
 })();
 
+/* ---------------- 3.2 covering a nil means leading winners ---------------- */
+(function () {
+  var t = CT.newTracker();
+  t.trickNo = 2; t.tricksWon = [1, 1, 0, 0];
+  var hand = [c(HEART,'A'), c(HEART,'4'), c(CLUB,'6'), c(CLUB,'3'), c(DIA,'5')];
+  var ctx = { hand: hand, seat: 0, trick: [], tracker: t,
+              bids: [4, 3, 'nil', 3], spadesBroken: false, bags: { us: 0, them: 0 } };
+  var sit = P.situation(ctx);
+  ok('3.x partner nil is recognised as cover mode', sit.coverNil === true);
+  eq('3.2 covering a nil, lead the ace', P.greedy(ctx), c(HEART,'A'));
+})();
+
+/* ---------------- 4.3 duck under an opponent's nil ---------------- */
+(function () {
+  var t = CT.newTracker();
+  t.trickNo = 3; t.tricksWon = [1, 0, 1, 1];      /* seat 1's nil is still alive */
+  /* seat 1 bid nil and is currently winning the trick with the 9 */
+  var hand = [c(HEART,'K'), c(HEART,'2'), c(CLUB,'8')];
+  var ctx = { hand: hand, seat: 2,
+              trick: [{ player: 0, card: c(HEART,'3') }, { player: 1, card: c(HEART,'9') }],
+              tracker: t, bids: [3, 'nil', 4, 3], spadesBroken: false, bags: { us: 0, them: 0 } };
+  var sit = P.situation(ctx);
+  eq('4.x an opponent nil is recognised', sit.attackNil, 1);
+  eq('4.3 do not beat the nil bidder who is winning', P.greedy(ctx), c(HEART,'2'));
+})();
+
+/* ---------------- 5.1.1 / 5.1.2 opening leads ---------------- */
+(function () {
+  var t = CT.newTracker();
+  var hand = [c(SPADE,'K'), c(SPADE,'4'), c(HEART,'A'), c(HEART,'6'),
+              c(CLUB,'7'), c(CLUB,'5'), c(CLUB,'2'), c(DIA,'9'), c(DIA,'3')];
+  var ctx = { hand: hand, seat: 0, trick: [], tracker: t,
+              bids: [4, 3, 3, 3], spadesBroken: true, bags: { us: 0, them: 0 } };
+  eq('5.1.1 cash the side ace early', P.greedy(ctx), c(HEART,'A'));
+  var ranked = P.rankMoves(ctx);
+  var spadeRank = ranked.findIndex(function (r) { return C.isSpade(r.card); });
+  ok('5.1.2 spades are not the first choice from a short holding', spadeRank > 0, 'spade at ' + spadeRank);
+})();
+
+/* ---------------- 6.2 an unreachable set is not chased ---------------- */
+(function () {
+  var t = CT.newTracker();
+  t.trickNo = 9; t.tricksWon = [3, 3, 2, 1];     /* 9 tricks gone, 4 left */
+  var hand = [c(HEART,'A'), c(HEART,'3'), c(CLUB,'4'), c(DIA,'2')];
+  /* our team bid 5 and has 5; they bid 3 and have 4 -> already made, nothing to set */
+  var ctx = { hand: hand, seat: 0, trick: [], tracker: t,
+              bids: [3, 2, 2, 1], spadesBroken: true, bags: { us: 7, them: 0 } };
+  var sit = P.situation(ctx);
+  eq('6.3 contract made and nothing to set -> DUCK', sit.mode, 'DUCK');
+  ok('5.1.6 with the bid made, do not lead the ace',
+     P.greedy(ctx) !== c(HEART,'A'), C.cardName(P.greedy(ctx)));
+})();
+
+/* ---------------- a set that IS reachable is chased ---------------- */
+(function () {
+  var t = CT.newTracker();
+  t.trickNo = 10; t.tricksWon = [4, 2, 3, 1];    /* 3 tricks left */
+  var hand = [c(SPADE,'A'), c(SPADE,'K'), c(HEART,'2')];
+  /* we bid 6 and have 7 (made); they bid 6 and have 3, so they need all 3 left */
+  var ctx = { hand: hand, seat: 0, trick: [], tracker: t,
+              bids: [3, 3, 3, 3], spadesBroken: true, bags: { us: 0, them: 0 } };
+  var sit = P.situation(ctx);
+  eq('6.2 a reachable set puts us in SET mode', sit.mode, 'SET');
+  ok('6.2 and we take tricks to get it', C.isSpade(P.greedy(ctx)), C.cardName(P.greedy(ctx)));
+})();
+
+/* ---------------- the search never invents cards ---------------- */
+(function () {
+  var rand = C.rng(5150);
+  var leak = 0, runs = 0;
+  for (var g = 0; g < 8; g++) {
+    var hands = C.deal(rand), bids = [3, 3, 3, 3];
+    var state = E.createHand(hands, bids, [0, 0], 0);
+    while (!E.handOver(state)) {
+      var p = state.turn, ctx = E.viewFor(state, p);
+      if (state.tracker.trickNo >= 4 && state.tracker.trickNo <= 9) {
+        var sampled = S.sampleDeal(state.tracker, ctx.hand, p, rand);
+        if (sampled) {
+          runs++;
+          for (var q = 0; q < 4; q++) {
+            if (q === p) continue;
+            for (var i = 0; i < sampled[q].length; i++) {
+              var card = sampled[q][i];
+              if (state.tracker.played[card] || ctx.hand.indexOf(card) !== -1) leak++;
+              if (state.tracker.voids[q][C.suitOf(card)]) leak++;
+            }
+          }
+        }
+      }
+      E.playCard(state, P.greedy(ctx));
+    }
+  }
+  ok('7.2 sampler only ever deals genuinely unseen cards (' + runs + ' samples)', leak === 0, leak + ' leaks');
+})();
+
 console.log('');
 console.log('  passed: ' + pass + '   failed: ' + fail);
 if (fail) { console.log(''); failures.forEach(function (f) { console.log('  FAIL  ' + f); }); process.exit(1); }

@@ -435,6 +435,17 @@
     document.querySelectorAll('[data-close]').forEach(function (b) {
       b.onclick = function () { show(b.dataset.close, false); };
     });
+    /* tapping the felt behind a dismissable sheet closes it */
+    ['ov-score', 'ov-log'].forEach(function (id) {
+      $(id).addEventListener('click', function (e) { if (e.target === $(id)) show(id, false); });
+    });
+    $('sc-newgame').onclick = function () {
+      if (!confirm('Abandon this game and start a new one?')) return;
+      show('ov-score', false);
+      G.clear();
+      busy = false;
+      newGame(st ? st.target : 500);
+    };
     $('blind-yes').onclick = function () { answerBlind(true); };
     $('blind-no').onclick = function () { answerBlind(false); };
 

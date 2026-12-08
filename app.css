@@ -110,7 +110,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 .hand{display:flex;justify-content:center;align-items:flex-end;padding-top:14px}
 /* Fanned, so each card shows only its left edge: rank and suit sit in the
    corner where they stay visible under the next card. */
-.hand .card{width:clamp(40px,11vw,54px);height:clamp(56px,15vw,76px);
+.hand .card{width:clamp(34px,11vw,54px);height:clamp(48px,15vw,76px);
   font-size:clamp(13px,3.6vw,17px);margin-left:-19px;flex:0 0 auto;
   align-items:flex-start;justify-content:flex-start;padding:3px 0 0 4px;
   transition:transform .16s ease, opacity .16s, filter .16s}
@@ -172,6 +172,20 @@ table.sc tr.set td{color:var(--danger)}
   opacity:0;transition:all .25s;pointer-events:none;z-index:50;white-space:nowrap}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 
+/* Landscape, or a short window: shrink the furniture so the fan still fits. */
+@media (max-height:520px){
+  .avatar{width:44px;height:44px}
+  .seat .name{font-size:10px}
+  .trick{width:118px;height:110px}
+  .slot{width:38px;height:53px}
+  .slot .card{width:38px;height:53px;font-size:13px}
+  .slot.n,.slot.s{left:40px} .slot.w,.slot.e{top:29px}
+  .handwrap{min-height:82px}
+  .hand{padding-top:8px}
+  .hand .card{height:clamp(44px,11vh,58px)}
+  .topbar{padding:4px 8px 2px}
+  .team .val{font-size:17px}
+}
 @media (min-height:720px){
   .avatar{width:66px;height:66px}
   .trick{width:166px;height:158px}

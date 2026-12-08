@@ -55,13 +55,18 @@
     return out;
   }
 
+  /* These three run inside every rollout, thousands of times per decision, so
+   * they scan the hand rather than allocating a 52-byte set each call. */
+  function inHand(hand, card) {
+    for (var i = 0; i < hand.length; i++) if (hand[i] === card) return true;
+    return false;
+  }
+
   /* Highest rank of `suit` still out there in someone else's hand, or -1. */
   function highestOutstanding(t, myHand, suit) {
-    var mine = new Uint8Array(52), i;
-    for (i = 0; i < myHand.length; i++) mine[myHand[i]] = 1;
     for (var r = 12; r >= 0; r--) {
       var c = suit * 13 + r;
-      if (!t.played[c] && !mine[c]) return r;
+      if (!t.played[c] && !inHand(myHand, c)) return r;
     }
     return -1;
   }
@@ -73,11 +78,10 @@
 
   /* How many cards of `suit` remain unseen. */
   function outstandingCount(t, myHand, suit) {
-    var mine = new Uint8Array(52), n = 0, i;
-    for (i = 0; i < myHand.length; i++) mine[myHand[i]] = 1;
+    var n = 0;
     for (var r = 0; r < 13; r++) {
       var c = suit * 13 + r;
-      if (!t.played[c] && !mine[c]) n++;
+      if (!t.played[c] && !inHand(myHand, c)) n++;
     }
     return n;
   }
@@ -97,12 +101,8 @@
   function sureWinners(t, myHand) {
     var n = 0;
     for (var s = 0; s < 4; s++) {
-      var mine = C.suitCards(myHand, s);
-      if (!mine.length) continue;
       var hi = highestOutstanding(t, myHand, s);
-      for (var i = mine.length - 1; i >= 0; i--) {
-        if (C.rankOf(mine[i]) > hi) n++; else break;
-      }
+      for (var r = 12; r > hi; r--) if (inHand(myHand, s * 13 + r)) n++;
     }
     return n;
   }
@@ -112,7 +112,7 @@
     noteCard: noteCard, noteTrickEnd: noteTrickEnd,
     unseen: unseen, highestOutstanding: highestOutstanding, isBoss: isBoss,
     outstandingCount: outstandingCount, spadesOut: spadesOut,
-    couldHold: couldHold, sureWinners: sureWinners
+    couldHold: couldHold, sureWinners: sureWinners, inHand: inHand
   };
 })(typeof globalThis !== 'undefined' ? (globalThis.SP = globalThis.SP || {}) : (this.SP = this.SP || {}));
 if (typeof module !== 'undefined') module.exports = globalThis.SP.counting;

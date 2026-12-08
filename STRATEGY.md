@@ -89,8 +89,13 @@ exhaustion, but only if you can regain the lead, so this is discounted heavily a
 scaled by whether the hand has any spade control.
 
 ```
-sideLength = sum over side suits of max(0, len - 4) * 0.35
+sideLength = sum over side suits of max(0, len - 4) * 0.20
 ```
+
+*Tuned.* This started at `0.35`, which is roughly what the guides imply. Every
+sweep knocked it down hard — at `0.35` the engine lost about 3.5 points per hand to
+an otherwise identical opponent, at `0.50` nearly 8. Long side suits are worth much
+less in Spades than in bridge, because anyone void simply ruffs them.
 
 **Rule 1.1.5 — Shortness is only worth what you can ruff with.** This is where most
 beginner bidding goes wrong. A void is worthless if you have one spade, because the
@@ -108,8 +113,13 @@ rawShortness = per side suit: void -> 1.00, singleton -> 0.50, doubleton -> 0.10
 evaluation is systematically optimistic (opponents also hold cards):
 
 ```
-raw = (spadeHonours + spadeLength + sideHonours + sideLength + ruffValue) * 0.95
+raw = (spadeHonours + spadeLength + sideHonours + sideLength + ruffValue) * 0.99
 ```
+
+*Tuned.* The discount began at `0.95`; the sweeps preferred `0.99`. The components
+above are already conservative, so a second large haircut just produced systematic
+underbidding — and an underbid hand does not score less, it scores the same and
+collects bags.
 
 ### 1.2 Turning the estimate into a number
 
@@ -119,21 +129,33 @@ raw = (spadeHonours + spadeLength + sideHonours + sideLength + ruffValue) * 0.95
 
 **Rule 1.2.2 — Round up when bags are dangerous.** At 6 or more bags, an overtrick is
 a liability, and bidding one extra converts a bag into contract points. Lower the
-rounding threshold to `0.40`. At 9 bags, lower it to `0.30`.
+rounding threshold to `0.50`. At 9 bags, lower it to `0.30`.
 
 **Rule 1.2.3 — Seat position.** The first player to bid has no information and should
 shade down; the last player knows all three other bids and can shade either way.
 
 ```
-seat 1 (first to bid):  raw -= 0.15
+seat 1 (first to bid):  no adjustment
 seat 2:                 raw -= 0.05
 seat 3, 4:              no adjustment
 ```
 
+*Tuned.* The guides say the first bidder should shade down, having no information.
+Every sweep disagreed, mildly but consistently: `-0.15` and `-0.30` both scored worse
+than `0`. The explanation is Rule 1.2.1 — the rounding threshold of `0.60` is already
+a conservative bias, and applying a seat discount on top of it double-counts the same
+caution. The second seat keeps a token shade.
+
 **Rule 1.2.4 — Partner's bid.** Players bidding third and fourth already know their
 partner's bid. If the partner bid 5 or more they have the hand under control, so shade
-down `0.15` (avoid a team total that can't be made). If the partner bid 0-1 — a weak
-hand or a nil — the burden is yours, so shade up `0.15`.
+down `0.15` (avoid a team total that can't be made). If the partner bid 0-1 the burden
+is yours, so shade up `0.15`.
+
+If the partner bid **nil**, shade up only `0.10`. *Tuned, and against intuition:* the
+obvious move is to bid up, since you carry the contract alone. But the covering
+partner spends the hand deliberately taking tricks they would otherwise duck
+(section 3), so the tricks arrive anyway; bidding for them as well just turns a
+comfortable contract into a set. Values of `0.35`, `0.60` and `0.90` all scored worse.
 
 **Rule 1.2.5 — Never bid zero by accident.** A non-nil bid is at least 1. If the
 evaluation says 0 and the hand does not qualify for nil (section 1.3), bid 1.
@@ -183,15 +205,33 @@ Side suits, where `L` is that suit's length:
 **Rule 1.3.3 — Credits.** A void in a side suit is a discard outlet: `-0.35` each.
 A side suit of 5+ cards headed by a 9 or lower is a ducking machine: `-0.20`.
 
-**Rule 1.3.4 — Threshold.** Bid nil if `risk <= 0.85`. Adjust for the board:
+**Rule 1.3.4 — Threshold.** Bid nil if `risk <= 0.55`. Adjust for the board:
 - behind by 150 or more: threshold `1.15` (take the gamble)
 - ahead by 150 or more: threshold `0.60` (protect the lead)
 - partner already bid 4 or more (strong cover): `+0.15`
 
+*Tuned, and the single largest change the sweeps made.* The threshold started at
+`0.85`, which bid nil on about one hand in four and made it 60% of the time. A nil at
+60% is worse than worthless: it is `+100` six times against `-100` four times, for
+`+20`, while the hand gives up its share of the contract and leaves the partner
+bidding alone. Tightening to `0.55` bids nil about half as often and makes it
+roughly 75% of the time, and every sweep preferred it by two to four points per hand.
+The lesson generalises: a nil is only worth bidding when it is close to safe.
+
 **Rule 1.3.5 — Blind nil.** Offered only when the team is behind by 100 or more, as
-the rules allow. The engine takes it only when behind by 200 or more *and* the
-opponents are within one good hand of the target — i.e. only when the alternative is
-losing anyway. Otherwise it declines. This is deliberately almost never.
+the rules allow. A blind nil is about a 30% shot at `+200` against a 70% shot at
+`-200`, so it is nearly always wrong. The engine takes it only when all of these hold:
+
+- behind by 200 or more, **and**
+- the opponents are within 100 of the target, so they win the next hand regardless,
+- the partner has already bid (so at most one of the two can take it), **and**
+- the partner did not bid nil.
+
+*Found by simulation.* An earlier version had only the first two conditions, and it
+produced a death spiral: a failed blind nil costs 200, which puts the team further
+behind, which qualifies them for another blind nil. Both partners could also take it
+in the same hand. It fired on 20% of hands and cost both sides most of their score.
+Guarding it moved the engine's points per hand from 6 to 31.
 
 ---
 
@@ -402,8 +442,15 @@ The engine maintains, after every card, a complete count:
 **Rule 6.2 — Can they still be set?** The opponents need `oppNeed` more tricks and
 `tricksLeft` remain. They are already set if `oppNeed > tricksLeft`. They can still be
 set if we can take `tricksLeft - oppNeed + 1` of the remaining tricks. The engine
-computes its guaranteed winners (highest outstanding cards it holds) to decide whether
-that is reachable; if it is, mode is `SET` and bags are ignored.
+computes its guaranteed winners — the cards it holds with nothing unseen above them —
+and credits the partner with `0.45` of the remaining tricks. If the sum reaches what
+is needed, mode is `SET` and bags are ignored; otherwise the set is a fantasy and the
+mode is `DUCK`.
+
+*Found by simulation.* Without this reachability test the engine entered `SET` mode
+whenever the opponents had not yet made their bid, and then chased sets it could never
+reach — which is simply a machine for collecting bags. It was taking three bag
+penalties per game, 300 points thrown away.
 
 **Rule 6.3 — Switch to `DUCK` the moment setting is impossible**, and from then on the
 only goal is to win zero further tricks.
