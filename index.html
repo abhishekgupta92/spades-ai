@@ -92,6 +92,17 @@
       <thead><tr><th>#</th><th id="sc-us" class="us">Us</th><th id="sc-them" class="them">Them</th></tr></thead>
       <tbody id="sc-body"></tbody>
     </table>
+    <div class="rec">
+      <span id="rec-count">No finished games yet</span>
+      <button class="link" id="rec-copy">Copy</button>
+      <button class="link" id="rec-save">Download</button>
+      <button class="link" id="rec-synctoggle">Sync&hellip;</button>
+    </div>
+    <div class="syncrow hidden" id="rec-syncrow">
+      <input id="rec-syncurl" type="url" inputmode="url" autocomplete="off"
+             spellcheck="false" placeholder="https://script.google.com/macros/s/.../exec">
+      <button class="link" id="rec-syncsave">Save</button>
+    </div>
     <button class="btn ghost" data-close="ov-score">Close</button>
     <button class="btn ghost" id="sc-newgame" style="color:var(--danger)">Abandon and start a new game</button>
   </div>

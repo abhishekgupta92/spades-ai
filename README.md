@@ -57,16 +57,16 @@ layer switched off, which is how we can price the search.
 
 | Matchup | Games | Win rate | Points per hand |
 |---|---|---|---|
-| expert vs **random** | 400 | **97.8%** | 39.9 vs 11.3 |
-| expert vs **naive** | 400 | **94.0%** | 44.5 vs 23.1 |
+| expert vs **random** | 400 | **99.0%** | 39.1 vs 9.8 |
+| expert vs **naive** | 400 | **93.3%** | 44.8 vs 23.6 |
 | strong vs random | 4,000 | 97.2% | 37.7 vs 11.3 |
 | strong vs naive | 4,000 | 88.1% | 42.7 vs 26.1 |
-| **expert vs strong** | 700 | **61.5%** | 36.8 vs 28.8 |
+| **expert vs strong** | 700 | **62.2%** | 37.0 vs 29.9 |
 
 That last row is the one worth dwelling on. The two sides bid identically and share
 every heuristic; the only difference is that one of them samples and rolls out when
-the top two candidates are close. It wins 61.5% of games against itself. It also
-makes its own nils far more often (63.3% against 50.8%) and takes fewer bags, which
+the top two candidates are close. It wins 62.2% of games against itself. It also
+makes its own nils far more often (63.1% against 53.7%) and takes fewer bags, which
 is where you would expect a search that scores rollouts with the real scoring
 function to show up.
 
@@ -81,17 +81,18 @@ which is the honest picture of how it handles a hand:
 
 | | per hand |
 |---|---|
-| Set (failed its contract) | 10.9% |
-| Bags taken | 1.43 |
-| Bag penalties per *game* | 1.26 |
-| Nil bid on | 15.6% of hands |
-| Nil made | 54.5% |
+| Set (failed its contract) | 11.1% |
+| Bags taken | 1.44 |
+| Bag penalties per *game* | 1.28 |
+| Nil bid on | 16.4% of hands |
+| Nil made | 53.1% |
 | Blind nil bid | never — see STRATEGY.md §1.3.5 |
 
 A set rate near 11% and 1.4 bags a hand is roughly what good players run at. Nil at
-54% against an engine that knows exactly how to attack one is honest rather than
+53% against an engine that knows exactly how to attack one is honest rather than
 impressive: a strong defence breaks nils, which is also why the same engine makes
-76–79% of its nils against the baselines.
+75–78% of its nils against the baselines — and why that 53% fell from 54.5% once
+§4.1b and §4.6b taught *both* sides to hunt a nil harder.
 
 One number looks wrong and is not: against `random` the engine takes 2.5 bags a hand
 and nearly three bag penalties a game. That is structural, not a leak. Random bots are
@@ -166,11 +167,17 @@ node sim/simulate.js --games 2000 --a expert --b random
 node sim/tune.js --games 4000 --rounds 2
 ```
 
+```bash
+node sim/review.js games.json --worst 15
+```
+
 `simulate.js` takes `--a` and `--b` from `expert` (heuristics + search), `strong`
 (heuristics only), `naive` (a plausible beginner) and `random`, plus `--games`,
 `--target`, `--samples` and `--seed`. `tune.js` does coordinate descent over the
 constants in STRATEGY.md, seating each candidate against the current reference and
-scoring it by points per hand.
+scoring it by points per hand. `review.js` takes the games the app exports and asks,
+of every one of your turns, what the engine would have done and which numbered rule it
+was following — see [docs/REVIEW.md](docs/REVIEW.md).
 
 ---
 
@@ -179,6 +186,7 @@ scoring it by points per hand.
 | File | What it is |
 |---|---|
 | `STRATEGY.md` | The strategy specification. Start here. |
+| `docs/REVIEW.md` | How finished games are kept, exported and reviewed |
 | `js/cards.js` | Card encoding, shuffling, a seeded RNG |
 | `js/rules.js` | Legal plays, trick resolution, scoring — no strategy |
 | `js/counting.js` | The public record: cards played, voids, what is outstanding |
@@ -189,7 +197,8 @@ scoring it by points per hand.
 | `js/game.js` | A match: hands, scores, bags, `localStorage` |
 | `js/ui.js`, `js/avatars.js` | The table and the four characters |
 | `test/run-tests.js` | Unit tests for the rules and scoring |
-| `sim/` | Headless measurement and tuning |
+| `sim/simulate.js`, `sim/tune.js` | Headless measurement and tuning |
+| `sim/review.js` | Replays your own finished games and prices every decision |
 
 ---
 

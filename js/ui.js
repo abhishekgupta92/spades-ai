@@ -446,7 +446,71 @@
       tr.innerHTML = '<td class="l">' + row.handNo + '</td>' + cell(row, us) + cell(row, them);
       t.appendChild(tr);
     });
+    renderRecords();
     show('ov-score', true);
+  }
+
+  /* ---------- finished-game records ---------- */
+  function recordsJson() { return JSON.stringify(G.readLog()); }
+
+  /* dated, so a second download does not collide with the first */
+  function recordsName() {
+    return 'spades-games-' + new Date().toISOString().slice(0, 10) + '.json';
+  }
+
+  function renderRecords() {
+    var n = G.readLog().length;
+    $('rec-count').textContent = n
+      ? n + (n === 1 ? ' finished game recorded' : ' finished games recorded')
+      : 'No finished games yet';
+    var on = !!G.syncUrl();
+    $('rec-synctoggle').textContent = on ? 'Sync on' : 'Sync\u2026';
+    $('rec-synctoggle').style.color = on ? 'var(--us)' : '';
+  }
+
+  function download(name, text) {
+    try {
+      var b = new Blob([text], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = name;
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function wireRecords() {
+    $('rec-copy').onclick = function () {
+      var n = G.readLog().length;
+      if (!n) { toast('Nothing recorded yet'); return; }
+      var txt = recordsJson();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(
+          function () { toast(n + ' games copied'); },
+          function () { toast(download(recordsName(), txt) ? 'Downloaded instead' : 'Could not copy'); });
+      } else {
+        toast(download(recordsName(), txt) ? 'Downloaded instead' : 'Could not copy');
+      }
+    };
+    $('rec-save').onclick = function () {
+      if (!G.readLog().length) { toast('Nothing recorded yet'); return; }
+      toast(download(recordsName(), recordsJson()) ? 'Saved' : 'Could not save');
+    };
+    $('rec-synctoggle').onclick = function () {
+      var row = $('rec-syncrow');
+      var opening = row.classList.contains('hidden');
+      row.classList.toggle('hidden', !opening);
+      if (opening) { $('rec-syncurl').value = G.syncUrl(); $('rec-syncurl').focus(); }
+    };
+    $('rec-syncsave').onclick = function () {
+      var v = $('rec-syncurl').value.trim();
+      if (v && v.indexOf('https://') !== 0) { toast('Needs to start with https://'); return; }
+      G.syncUrl(v);
+      $('rec-syncrow').classList.add('hidden');
+      renderRecords();
+      toast(v ? 'Finished games will be sent there' : 'Sync off');
+    };
   }
 
   function trickLine(tk, i) {
@@ -532,6 +596,7 @@
     buildSeats();
     $('btn-score').onclick = openScore;
     $('btn-log').onclick = openLog;
+    wireRecords();
     document.querySelectorAll('[data-close]').forEach(function (b) {
       b.onclick = function () { show(b.dataset.close, false); };
     });

@@ -9,6 +9,11 @@
 
   var HUMAN = 0;
   var KEY = 'spades-ai.v1';
+  /* Finished games, kept apart from the game in progress so starting a new one
+     never throws the record away.  See docs/REVIEW.md. */
+  var LOG_KEY = 'spades-ai.log.v1';
+  var SYNC_KEY = 'spades-ai.sync.v1';
+  var LOG_MAX = 60;
   var SEAT_NAMES = ['You', 'Rhea', 'Ivo', 'Mara'];
 
   function create(target, seed) {
@@ -133,6 +138,7 @@
     var res = R.scoreHand(st.bids, s.tracker.tricksWon, st.bags);
     var row = {
       handNo: st.handNo,
+      first: firstLeader(st),      /* who led trick 1 — needed to replay the hand */
       bids: st.bids.slice(),
       tricks: s.tracker.tricksWon.slice(),
       /* every trick of the hand, so the log can still show it afterwards */
@@ -155,8 +161,86 @@
                st.scores[t] !== st.scores[o];
     st.phase = done ? 'gameOver' : 'newhand';
     row.gameOver = done;
-    if (done) row.winner = st.scores[t] > st.scores[o] ? 'us' : 'them';
+    if (done) {
+      row.winner = st.scores[t] > st.scores[o] ? 'us' : 'them';
+      logGame(st, row.winner);
+    }
     return row;
+  }
+
+  /* ---- the record of a finished game ------------------------------------
+   * A hand replays exactly from its first leader, the bids, the bags carried
+   * in and the 52 cards in the order they were played — no deal and no seed
+   * needed, because who played each card is implied by the trick order.  That
+   * is what lets sim/review.js re-run a real game and price every decision.
+   */
+  function gameRecord(st, winner) {
+    return {
+      v: 1,
+      id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+      at: new Date().toISOString(),
+      target: st.target,
+      winner: winner,                      /* 'us' = the human's team */
+      scores: st.scores.slice(),
+      seat: HUMAN,
+      hands: st.history.map(function (r) {
+        var moves = [];
+        (r.plays || []).forEach(function (tk) {
+          tk.cards.forEach(function (x) { moves.push(x.card); });
+        });
+        return { n: r.handNo, first: r.first, bids: r.bids,
+                 tricks: r.tricks, delta: r.delta, bagsIn: r.bagsBefore,
+                 moves: moves };
+      })
+    };
+  }
+
+  function readLog() {
+    try {
+      var raw = localStorage.getItem(LOG_KEY);
+      var a = raw ? JSON.parse(raw) : [];
+      return Object.prototype.toString.call(a) === '[object Array]' ? a : [];
+    } catch (e) { return []; }
+  }
+
+  function logGame(st, winner) {
+    var rec = gameRecord(st, winner);
+    try {
+      var log = readLog();
+      log.push(rec);
+      while (log.length > LOG_MAX) log.shift();
+      localStorage.setItem(LOG_KEY, JSON.stringify(log));
+    } catch (e) { /* full or blocked: the game still plays */ }
+    sync(rec);
+    return rec;
+  }
+
+  function clearLog() { try { localStorage.removeItem(LOG_KEY); } catch (e) {} }
+
+  /* ---- optional, off by default -----------------------------------------
+   * The app makes no network calls of its own.  If — and only if — a sync URL
+   * has been set on this device, a finished game is posted to it.  The URL is
+   * kept in localStorage and never in the repository, because the repository
+   * is public.  no-cors because the endpoint is someone's own script and we
+   * neither need nor read a reply.
+   */
+  function syncUrl(v) {
+    try {
+      if (v === undefined) return localStorage.getItem(SYNC_KEY) || '';
+      if (v) localStorage.setItem(SYNC_KEY, v); else localStorage.removeItem(SYNC_KEY);
+      return v || '';
+    } catch (e) { return ''; }
+  }
+
+  function sync(rec) {
+    var url = syncUrl();
+    if (!url || typeof fetch !== 'function') return;
+    if (url.indexOf('https://') !== 0) return;      /* never send in the clear */
+    try {
+      fetch(url, { method: 'POST', mode: 'no-cors', keepalive: true,
+                   headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                   body: JSON.stringify(rec) })['catch'](function () {});
+    } catch (e) { /* offline, blocked, whatever: it stays in the local log */ }
   }
 
   function bidText(b) {
@@ -192,6 +276,8 @@
     suggestBid: suggestBid, blindEligible: blindEligible, bidCtx: bidCtx,
     live: live, legalNow: legalNow, viewFor: viewFor, aiCard: aiCard, play: play,
     finishHand: finishHand, bidText: bidText,
+    gameRecord: gameRecord, readLog: readLog, clearLog: clearLog,
+    syncUrl: syncUrl, LOG_KEY: LOG_KEY,
     save: save, load: load, clear: clear
   };
 })(typeof globalThis !== 'undefined' ? (globalThis.SP = globalThis.SP || {}) : (this.SP = this.SP || {}));

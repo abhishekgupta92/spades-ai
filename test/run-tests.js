@@ -415,6 +415,52 @@ function c(suit, rankName) { return suit * 13 + C.RANK_NAMES.indexOf(rankName); 
   ok('7.2 sampler only ever deals genuinely unseen cards (' + runs + ' samples)', leak === 0, leak + ' leaks');
 })();
 
+/* ---------------- the game record replays a hand exactly ---------------- */
+(function () {
+  /* A record keeps only the first leader and the 52 cards in play order.
+     Everything sim/review.js does rests on those being enough to recover
+     who held what, so check it against a hand whose deal we know. */
+  var rand = C.rng(4242);
+  var deal = C.deal(rand), bids = [3, 3, 3, 4];
+  var st = E.createHand(deal, bids, [0, 0], 1);
+  var moves = [];
+  while (!E.handOver(st)) {
+    var card = P.greedy(E.viewFor(st, st.turn));
+    moves.push(card);
+    E.playCard(st, card);
+  }
+  eq('record holds all 52 cards', moves.length, 52);
+
+  function handsOf(first, mv) {              /* the reader in sim/review.js */
+    var hands = [[], [], [], []], leader = first;
+    for (var k = 0; k < 13; k++) {
+      var tk = [];
+      for (var j = 0; j < 4; j++) {
+        var p = (leader + j) & 3, card = mv[k * 4 + j];
+        hands[p].push(card); tk.push({ player: p, card: card });
+      }
+      leader = R.trickWinner(tk);
+    }
+    return hands;
+  }
+  var back = handsOf(1, moves);
+  var same = true;
+  for (var p = 0; p < 4; p++) {
+    var a = deal[p].slice().sort(function (x, y) { return x - y; });
+    var b = back[p].slice().sort(function (x, y) { return x - y; });
+    if (JSON.stringify(a) !== JSON.stringify(b)) same = false;
+  }
+  ok('a hand replays from (first leader + 52 cards) alone', same);
+
+  /* and the replay scores the same, which is what the counterfactual needs */
+  var st2 = E.createHand(back, bids, [0, 0], 1);
+  for (var i = 0; i < moves.length; i++) E.playCard(st2, moves[i]);
+  eq('replayed hand wins the same tricks', st2.tracker.tricksWon, st.tracker.tricksWon);
+  eq('replayed hand scores the same',
+     R.scoreHand(bids, st2.tracker.tricksWon, [0, 0]).score,
+     R.scoreHand(bids, st.tracker.tricksWon, [0, 0]).score);
+})();
+
 console.log('');
 console.log('  passed: ' + pass + '   failed: ' + fail);
 if (fail) { console.log(''); failures.forEach(function (f) { console.log('  FAIL  ' + f); }); process.exit(1); }
