@@ -10,15 +10,22 @@ Two keys, kept apart on purpose:
 | key | holds |
 |---|---|
 | `spades-ai.v1` | the game in progress, so a reload resumes it |
-| `spades-ai.log.v1` | the last 60 **finished** games |
+| `spades-ai.log.v1` | the last 60 games |
 
 They are separate so that starting a new game never throws a record away.
+
+A game is kept when it reaches the target *and* when it is abandoned or
+replaced by a new one, marked `end: "target"` or `end: "abandoned"`. Keeping
+only the games that finish would quietly bias the record towards long games
+and games that were going well — and most games never reach 500. The reviewer
+prints how many of a batch were left part-played, because their last hand is
+ordinary play rather than a push for the target.
 
 A record is small because a hand does not need its deal:
 
 ```json
 { "v": 1, "id": "gm4x1a2b3", "at": "2026-12-09T04:05:00.000Z",
-  "target": 500, "winner": "us", "scores": [503, 274], "seat": 0,
+  "target": 500, "end": "target", "winner": "us", "scores": [503, 274], "seat": 0,
   "hands": [ { "n": 1, "first": 1, "bids": [3, "nil", 4, 2],
                "tricks": [3, 0, 5, 5], "delta": [30, -100],
                "bagsIn": [0, 0], "moves": [12, 25, 3, 40, ...] } ] }
@@ -36,6 +43,9 @@ At the bottom of the menu, under the finished-game count:
 - **Copy** — the whole log as JSON on the clipboard.
 - **Download** — the same as `spades-games-YYYY-MM-DD.json`.
 - **Sync…** — reveals a field for an endpoint URL.
+
+The count beside them reads `6 games kept · not syncing` while no URL is set,
+so a game going nowhere says so rather than looking filed.
 
 Sync is **off until you paste a URL**, and the URL lives only in this
 browser's localStorage. It is never in the repository, because the repository

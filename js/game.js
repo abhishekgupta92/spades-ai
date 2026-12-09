@@ -163,7 +163,7 @@
     row.gameOver = done;
     if (done) {
       row.winner = st.scores[t] > st.scores[o] ? 'us' : 'them';
-      logGame(st, row.winner);
+      logGame(st, row.winner, 'target');
     }
     return row;
   }
@@ -174,13 +174,14 @@
    * needed, because who played each card is implied by the trick order.  That
    * is what lets sim/review.js re-run a real game and price every decision.
    */
-  function gameRecord(st, winner) {
+  function gameRecord(st, winner, end) {
     return {
       v: 1,
       id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
       at: new Date().toISOString(),
       target: st.target,
-      winner: winner,                      /* 'us' = the human's team */
+      end: end || 'target',                /* 'target' | 'abandoned' */
+      winner: winner,                      /* 'us' = the human's team, null if unfinished */
       scores: st.scores.slice(),
       seat: HUMAN,
       hands: st.history.map(function (r) {
@@ -203,8 +204,9 @@
     } catch (e) { return []; }
   }
 
-  function logGame(st, winner) {
-    var rec = gameRecord(st, winner);
+  function logGame(st, winner, end) {
+    var rec = gameRecord(st, winner, end);
+    st.logged = true;                      /* so abandoning it later files nothing twice */
     try {
       var log = readLog();
       log.push(rec);
@@ -216,6 +218,19 @@
   }
 
   function clearLog() { try { localStorage.removeItem(LOG_KEY); } catch (e) {} }
+
+  /* Most games never reach the target: you stop, or start another.  One left
+     part-played still holds hands worth reviewing, and keeping only the games
+     that happened to finish would make the record a survivorship sample — the
+     long games, the ones going well.  So a game being abandoned or replaced is
+     filed too, marked for what it is. */
+  function abandonGame(st) {
+    if (!st || !st.history || !st.history.length || st.logged) return null;
+    var t = R.teamOf(HUMAN), o = 1 - t;
+    var winner = st.scores[t] === st.scores[o] ? null
+               : (st.scores[t] > st.scores[o] ? 'us' : 'them');
+    return logGame(st, winner, 'abandoned');
+  }
 
   /* ---- optional, off by default -----------------------------------------
    * The app makes no network calls of its own.  If — and only if — a sync URL
@@ -277,6 +292,7 @@
     live: live, legalNow: legalNow, viewFor: viewFor, aiCard: aiCard, play: play,
     finishHand: finishHand, bidText: bidText,
     gameRecord: gameRecord, readLog: readLog, clearLog: clearLog,
+    logGame: logGame, abandonGame: abandonGame,
     syncUrl: syncUrl, LOG_KEY: LOG_KEY,
     save: save, load: load, clear: clear
   };

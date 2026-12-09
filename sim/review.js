@@ -127,7 +127,9 @@ games.forEach(function (g) {
 function pct(a, b) { return b ? (100 * a / b).toFixed(1) + '%' : 'n/a'; }
 var L = [];
 L.push('');
-L.push('  ' + tot.games + ' game' + (tot.games === 1 ? '' : 's') + ', ' + tot.hands + ' hands');
+var part = games.filter(function (g) { return g.end === 'abandoned'; }).length;
+L.push('  ' + tot.games + ' game' + (tot.games === 1 ? '' : 's') + ', ' + tot.hands + ' hands' +
+       (part ? '  (' + part + ' left part-played)' : ''));
 L.push('  ' + '-'.repeat(52));
 L.push('  agreed with the engine      ' + pct(tot.agreed, tot.decisions) +
        '  (' + tot.decisions + ' real choices)');

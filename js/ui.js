@@ -459,11 +459,12 @@
   }
 
   function renderRecords() {
-    var n = G.readLog().length;
+    var n = G.readLog().length, on = !!G.syncUrl();
+    /* if the games are going nowhere, say so here rather than let the count
+       imply they are being sent somewhere */
     $('rec-count').textContent = n
-      ? n + (n === 1 ? ' finished game recorded' : ' finished games recorded')
-      : 'No finished games yet';
-    var on = !!G.syncUrl();
+      ? n + (n === 1 ? ' game kept' : ' games kept') + (on ? '' : ' \u00b7 not syncing')
+      : 'No games kept yet';
     $('rec-synctoggle').textContent = on ? 'Sync on' : 'Sync\u2026';
     $('rec-synctoggle').style.color = on ? 'var(--us)' : '';
   }
@@ -615,9 +616,12 @@
       }
       clearTimeout(armed); armed = 0; abandon.textContent = abandonLabel;
       show('ov-score', false);
+      /* file it before it is thrown away — half a game is still worth reviewing */
+      var filed = G.abandonGame(st);
       G.clear();
       busy = false;
       newGame(st ? st.target : 500);
+      if (filed) toast('Part-played game kept for review');
     };
     var saved = G.load();
     var tgt = 500;
@@ -627,7 +631,12 @@
         b.classList.add('sel'); tgt = parseInt(b.dataset.t, 10);
       };
     });
-    $('start-new').onclick = function () { newGame(tgt); };
+    $('start-new').onclick = function () {
+      /* starting over from the menu discards the saved game just as abandoning
+         does, so it is filed the same way */
+      G.abandonGame(st || saved);   /* st once a game has been resumed */
+      newGame(tgt);
+    };
     if (saved && saved.handNo) {
       $('start-resume').style.display = 'block';
       $('start-resume').textContent = saved.phase === 'gameOver'

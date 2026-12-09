@@ -2,10 +2,25 @@
 'use strict';
 var path = require('path');
 var base = path.join(__dirname, '..', 'js');
-['cards', 'rules', 'counting', 'bidding', 'play', 'engine', 'search']
+
+/* game.js keeps its records in localStorage.  Node either has none or warns
+   about the one it has, so give it a plain in-memory stand-in and exercise
+   the real storage path instead of letting every write fall into a catch. */
+(function () {
+  var store = {};
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: function (k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
+      setItem: function (k, v) { store[k] = String(v); },
+      removeItem: function (k) { delete store[k]; }
+    }
+  });
+})();
+['cards', 'rules', 'counting', 'bidding', 'play', 'engine', 'search', 'game']
   .forEach(function (m) { require(path.join(base, m + '.js')); });
 var SP = globalThis.SP;
-var C = SP.cards, R = SP.rules, CT = SP.counting, B = SP.bidding, P = SP.play, E = SP.engine, S = SP.search;
+var C = SP.cards, R = SP.rules, CT = SP.counting, B = SP.bidding, P = SP.play, E = SP.engine, S = SP.search, G = SP.game;
 
 var pass = 0, fail = 0, failures = [];
 function ok(name, cond, extra) {
@@ -459,6 +474,39 @@ function c(suit, rankName) { return suit * 13 + C.RANK_NAMES.indexOf(rankName); 
   eq('replayed hand scores the same',
      R.scoreHand(bids, st2.tracker.tricksWon, [0, 0]).score,
      R.scoreHand(bids, st.tracker.tricksWon, [0, 0]).score);
+})();
+
+/* -------- a part-played game is kept, and kept only once -------- */
+(function () {
+  /* The first version only filed a game that reached the target, so stopping
+     one or starting another threw its hands away — which is how two real
+     games went missing. */
+  var st = G.create(500, 99);
+  eq('nothing to file before a hand is played', G.abandonGame(st), null);
+
+  G.startHand(st);
+  while (G.currentBidder(st) >= 0) {
+    if (G.currentBidder(st) === 0) G.setBid(st, 0, G.suggestBid(st).bid); else G.aiBid(st);
+  }
+  while (st.phase === 'play') G.play(st, P.greedy(G.viewFor(st, G.live(st).turn)));
+  G.finishHand(st);
+
+  var rec = G.abandonGame(st);
+  ok('a part-played game is filed', !!rec);
+  eq('and marked as what it is', rec && rec.end, 'abandoned');
+  eq('with its hand kept', rec && rec.hands.length, 1);
+  eq('and that hand replayable', rec && rec.hands[0].moves.length, 52);
+  eq('filing it twice files nothing', G.abandonGame(st), null);
+  eq('and the log holds exactly the one', G.readLog().length, 1);
+  G.clearLog();
+
+  /* a game that did reach the target is marked differently and never refiled */
+  var st2 = G.create(500, 7);
+  st2.history = [{ handNo: 1, first: 0, bids: [1,1,1,1], tricks: [4,3,3,3],
+                   plays: [], delta: [10,10], bagsBefore: [0,0] }];
+  eq('a finished game is marked target', G.gameRecord(st2, 'us').end, 'target');
+  st2.logged = true;
+  eq('and is not filed again on abandon', G.abandonGame(st2), null);
 })();
 
 console.log('');
