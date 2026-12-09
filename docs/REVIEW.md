@@ -116,15 +116,19 @@ their nils you broke         0.0% of 2
 
 ## A standing review
 
-The useful version of this is not running it once. Set a schedule — in Claude
-Code, `/schedule` — to run every three days:
+The useful version of this is not running it once. A scheduled task — in
+Claude Code, `/schedule` — every three days, roughly:
 
-> Read the Spades games sheet. Pull any rows added since the last run, feed
-> their `json` column to `node sim/review.js -` in ~/Desktop/spades-ai, and
-> tell me what the pattern is: which numbered rule I keep playing against,
-> whether I am bidding over or under, and the three hands worth replaying.
-> If nothing new has been played, say so in one line.
+> Read the games sheet. Take the rows added since last time, feed their `json`
+> column to `node sim/review.js`, and tell me the pattern: which numbered rule
+> I keep playing against, whether I am bidding over or under, and the three
+> hands worth replaying. If nothing is new, say so in one line.
 
 Three days is roughly right because a handful of games is too few to tell a
-leak from a bad deal. The per-hand counterfactual is noisy over ten hands and
-steady over a hundred.
+leak from a bad deal — the per-hand counterfactual is noisy over ten hands and
+steady over a hundred. Have it keep the timestamp of the last row it read, and
+write that only *after* the report, so a failed run repeats rather than skips.
+
+Two things the prompt has to say, or the report comes out wrong: that the
+agreement figure has a ceiling near 80% and is not a grade, and that under
+about five games the points-per-hand number is indicative only.
