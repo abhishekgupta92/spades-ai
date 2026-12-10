@@ -216,12 +216,48 @@
     startPlay();
   }
 
-  function bidsSoFar() {
-    var bits = [];
-    for (var i = 0; i < 4; i++) if (st.bids[i] !== null && st.bids[i] !== undefined)
-      bits.push(G.SEAT_NAMES[i] + ' ' + G.bidText(st.bids[i]));
-    return bits.length ? bits.join('   \u00b7   ') : 'You bid first this hand.';
+  /* Every seat, in the order it bids, with what it said.  A nil is marked, the
+     seats still to speak are dim, and the running total is there because the
+     gap between it and thirteen is what decides whether a number is safe. */
+  function renderBidStrip() {
+    var box = $('bid-seats');
+    box.innerHTML = '';
+    var first = G.firstLeader(st), total = 0, said = 0, i;
+    for (i = 0; i < 4; i++) {
+      var seat = (first + i) & 3;
+      var bid = st.bids[seat];
+      var has = bid !== null && bid !== undefined;
+      var cell = document.createElement('div');
+      cell.className = 's ' + ((seat & 1) === 0 ? 'us' : 'them') +
+                       (has ? '' : ' todo') +
+                       (seat === G.HUMAN ? ' me' : '') +
+                       (has && R.isNilBid(bid) ? ' nil' : '');
+      cell.innerHTML = '<span class="n">' + G.SEAT_NAMES[seat] + '</span>' +
+                       '<span class="v">' + (has ? G.bidText(bid) : '\u2014') + '</span>';
+      box.appendChild(cell);
+      if (has) { said++; total += (typeof bid === 'number' ? bid : 0); }
+    }
+    var msg;
+    if (!said) msg = 'You bid first this hand.';
+    else {
+      msg = 'Bid so far: ' + total + ' of 13';
+      var left = 4 - said;
+      if (left) msg += '   \u00b7   ' + left + (left === 1 ? ' seat' : ' seats') + ' to come';
+    }
+    $('bid-sofar').textContent = msg;
   }
+
+  /* The sheet sits above the fan, so it has to know how tall the fan is. */
+  function measureHand() {
+    var wrap = document.querySelector('.handwrap');
+    document.documentElement.style.setProperty(
+      '--hand-h', (wrap ? wrap.offsetHeight : 126) + 'px');
+  }
+  function openBidOverlay() { measureHand(); show('ov-bid', true); }
+  /* Turn the phone over mid-bid and the fan is a different height. */
+  window.addEventListener('resize', function () {
+    if (!$('ov-bid').classList.contains('hidden')) measureHand();
+  });
 
   /* Two buttons, no paragraph: look at your cards, or bid without looking. */
   function openBlindChoice() {
@@ -240,8 +276,8 @@
     blind.textContent = 'Blind Nil';
     blind.onclick = function () { submitBid('blind'); };
     grid.appendChild(look); grid.appendChild(blind);
-    $('bid-sofar').textContent = bidsSoFar();
-    show('ov-bid', true);
+    renderBidStrip();
+    openBidOverlay();
   }
 
   function openBidSheet() {
@@ -261,8 +297,8 @@
         grid.appendChild(b);
       })(n);
     }
-    $('bid-sofar').textContent = bidsSoFar();
-    show('ov-bid', true);
+    renderBidStrip();
+    openBidOverlay();
   }
 
   function submitBid(bid) {

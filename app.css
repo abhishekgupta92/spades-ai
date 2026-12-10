@@ -144,10 +144,15 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   animation:fade .18s ease-out}
 @keyframes fade{from{opacity:0}}
 .ov.hidden{display:none}
-/* While bidding you must be able to see your own hand, so this one sits above
-   the fan and does not blur what is behind it. */
-#ov-bid{align-items:flex-end;padding-bottom:calc(112px + var(--safe-b));
-  background:rgba(3,14,11,.5);backdrop-filter:none}
+/* While bidding you must be able to see your own hand — it is the one thing
+   the decision depends on.  So this overlay stops short of the fan rather than
+   floating over it: --hand-h is the fan's measured height, set when the sheet
+   opens, and nothing below that line is dimmed, blurred or covered. */
+#ov-bid{align-items:flex-end;padding:14px;
+  bottom:calc(var(--hand-h, 126px) + var(--safe-b));
+  background:linear-gradient(180deg,rgba(3,14,11,.42),rgba(3,14,11,.7));
+  backdrop-filter:none}
+#ov-bid .sheet{max-height:100%}
 .sheet{background:linear-gradient(175deg,#163f31,#0d2e24);
   border:1px solid rgba(216,180,90,.22);border-radius:18px;padding:16px;width:100%;max-width:400px;
   box-shadow:0 20px 50px rgba(0,0,0,.6);max-height:88dvh;overflow:auto}
@@ -157,6 +162,21 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   border-radius:11px;padding:12px;text-align:center;margin-top:9px;letter-spacing:.02em}
 .btn.ghost{background:rgba(255,255,255,.08);color:var(--ink);font-weight:600}
 .btn:active{transform:scale(.985)}
+/* The whole table's bidding, in the order it was said.  Most of what your own
+   number should be is in the other three, and squinting past a sheet at the
+   pills under the avatars is not reading them. */
+.bidrow{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:11px 0 9px}
+.bidrow .s{background:rgba(255,255,255,.06);border:1px solid transparent;
+  border-radius:10px;padding:6px 2px 7px;text-align:center}
+.bidrow .s .n{display:block;font-size:10px;letter-spacing:.06em;color:var(--dim);
+  text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bidrow .s .v{display:block;margin-top:2px;font-size:20px;font-weight:800;
+  line-height:1.05;font-variant-numeric:tabular-nums}
+.bidrow .s.us .v{color:var(--us)} .bidrow .s.them .v{color:var(--them)}
+.bidrow .s.todo .v{color:rgba(159,179,170,.5);font-weight:600}
+.bidrow .s.me{border-color:rgba(255,255,255,.28);background:rgba(255,255,255,.1)}
+.bidrow .s.nil{background:rgba(216,180,90,.18);border-color:rgba(216,180,90,.5)}
+.bidrow .s.nil .v{color:var(--gold);font-size:15px;padding:2px 0 3px}
 .bidgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin:10px 0}
 .bidgrid button{background:rgba(255,255,255,.08);border-radius:10px;padding:12px 0;
   font-weight:800;font-size:17px;font-variant-numeric:tabular-nums}
