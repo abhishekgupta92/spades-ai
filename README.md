@@ -27,7 +27,10 @@ Three things make it play well rather than merely legally:
 when the team has fewer than six, about `-4` from six to eight, and `-99` when it is
 the tenth. Setting a 4-bid is worth a 80-point swing. Those numbers decide, for
 instance, whether to take a trick you do not need in order to deny the opponents
-theirs.
+theirs. The search is charged a flat 4 points for every bag a rollout wins, because
+a rollout ends with the hand and the hundred arrives three hands later; that one
+constant is the difference between a contract made and a contract made by four
+(STRATEGY.md §7.3b).
 
 **It counts.** Every card played, every void the moment a player fails to follow
 suit, the highest outstanding spade, how many tricks each side still needs. From that
@@ -57,18 +60,19 @@ layer switched off, which is how we can price the search.
 
 | Matchup | Games | Win rate | Points per hand |
 |---|---|---|---|
-| expert vs **random** | 400 | **99.0%** | 39.1 vs 9.8 |
-| expert vs **naive** | 400 | **93.3%** | 44.8 vs 23.6 |
-| strong vs random | 4,000 | 97.2% | 37.7 vs 11.3 |
-| strong vs naive | 4,000 | 88.1% | 42.7 vs 26.1 |
-| **expert vs strong** | 700 | **62.2%** | 37.0 vs 29.9 |
+| expert vs **random** | 400 | **98.3%** | 45.3 vs 14.5 |
+| expert vs **naive** | 400 | **94.8%** | 46.5 vs 23.3 |
+| strong vs random | 4,000 | 96.1% | 40.3 vs 16.1 |
+| strong vs naive | 4,000 | 88.2% | 43.7 vs 26.9 |
+| **expert vs strong** | 700 | **68.9%** | 40.5 vs 27.9 |
 
 That last row is the one worth dwelling on. The two sides bid identically and share
 every heuristic; the only difference is that one of them samples and rolls out when
-the top two candidates are close. It wins 62.2% of games against itself. It also
-makes its own nils far more often (63.1% against 53.7%) and takes fewer bags, which
-is where you would expect a search that scores rollouts with the real scoring
-function to show up.
+the top two candidates are close. It wins 68.9% of games against itself. It makes its
+own nils far more often (63.6% against 49.7%), and it takes 1.09 bags a hand while
+leaving `strong` 1.77 — 0.71 bag penalties a game against 1.60. That gap is mostly
+one constant: the search is charged 4 points for every bag a rollout wins (§7.3b),
+and `strong`, having no rollouts, cannot be charged anything.
 
 Measured at a fixed 40 samples per decision so the runs are reproducible. The app
 allows up to 400 within a 120 ms budget, so the shipped engine is at least this
@@ -81,23 +85,26 @@ which is the honest picture of how it handles a hand:
 
 | | per hand |
 |---|---|
-| Set (failed its contract) | 11.1% |
-| Bags taken | 1.44 |
-| Bag penalties per *game* | 1.28 |
-| Nil bid on | 16.4% of hands |
-| Nil made | 53.1% |
+| Set (failed its contract) | 11.0% |
+| Bags taken | 1.42 |
+| Bag penalties per *game* | 1.27 |
+| Nil bid on | 15.0% of hands |
+| Nil made | 54.6% |
 | Blind nil bid | never — see STRATEGY.md §1.3.5 |
 
 A set rate near 11% and 1.4 bags a hand is roughly what good players run at. Nil at
-53% against an engine that knows exactly how to attack one is honest rather than
-impressive: a strong defence breaks nils, which is also why the same engine makes
-75–78% of its nils against the baselines — and why that 53% fell from 54.5% once
-§4.1b and §4.6b taught *both* sides to hunt a nil harder.
+55% against an engine that knows exactly how to attack one is honest rather than
+impressive: a strong defence breaks nils, which is why the same engine makes 79% of
+its nils against both baselines. Against itself it is defending as well as it is
+bidding, and the figure lands where a fair fight puts it.
 
-One number looks wrong and is not: against `random` the engine takes 2.5 bags a hand
-and nearly three bag penalties a game. That is structural, not a leak. Random bots are
-set on a third of their hands, and the tricks they fail to take have to go somewhere.
-Against opponents who can hold their contract the same engine takes 1.4.
+One number is worth reading twice. Against `random` the engine still takes more bags
+than it does against an equal — 1.96 a hand against 1.42 — and that is structural
+rather than a leak: random bots are set on a quarter of their hands, and the tricks
+they fail to take have to go somewhere. Against `naive`, which can at least hold a
+contract, it runs at 1.22 bags a hand while handing `naive` 1.90, and takes 0.82 bag
+penalties a game to `naive`'s 1.71. That inversion is new, and it is the bag tax of
+§7.3b: the engine now works out which side ought to be holding the surplus.
 
 ### What the measurements changed
 
@@ -115,11 +122,30 @@ published advice or my own first draft:
   under anything at all is worth nothing; ducking only when an 8 or lower holds the
   trick is worth 2.3 points a hand and drops their nil success from 63.9% to 59.9%.
 
+- **A rollout that scores only this hand will happily take nine tricks on a bid of
+  four** (§7.3b). Half of all contracts the engine made, it made by two or more. Four
+  points charged against the rollout for every bag it wins takes that from 50% to
+  38%, halves the bag penalties, and is worth 3.6 points a hand — the largest single
+  gain measured here, from one constant.
+- **Count the tricks nobody bid for before chasing a set** (§6.2b). On a table that
+  bid eight, five tricks belong to no contract and the side that keeps reaching for
+  them ends up holding all five. Demanding more daylight *in proportion to that
+  surplus* is worth about half a point a hand. Demanding the same daylight flatly,
+  ignoring the surplus, loses — §6.2 had already measured that, twice.
 - **Attack a nil by where its escapes have gone, not just by leading low** (§4.1b,
   §4.6b). "Lead low" says nothing about which suit. Scoring each suit by the lowest
   rank neither in your hand nor yet played — the best card anyone left could duck with
   — and attacking the highest one, then widening the duck rule by the same count,
   is worth half a point a hand and takes their nil success down again.
+
+Two rules are in the engine that the simulator *cannot* reach (§2.7, §4.7). Both are
+about two nils on one side of the table, and the bidder refuses to put a second nil
+on a side it is already defending — so engine against engine never deals the case, in
+ten thousand hands. Against a human it comes up constantly, because you can bid
+whatever you like. When partner and you are both on nil, the engine now plays *over*
+its partner to keep both alive; when both opponents are on nil, it reads them as two
+targets rather than taking the lower seat and playing the other one blind. Those are
+argued from the arithmetic and pinned by unit tests, and they are flagged as such.
 
 Three more ideas were measured and thrown away, which is the point of having a
 simulator:

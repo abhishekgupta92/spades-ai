@@ -2,7 +2,10 @@
 :root{
   --felt:#0f3b2e; --felt-2:#0a2a20; --felt-edge:#07201a;
   --ink:#f2efe6; --dim:#9fb3aa; --gold:#d8b45a; --gold-dim:#8a7338;
-  --card-face:#f7f4ec; --card-red:#c0392b; --card-black:#1d2326;
+  /* Four colours, not two.  Spades and clubs are the pair that get confused,
+     and giving every suit its own colour separates the fan at a glance. */
+  --card-face:#f7f4ec; --card-red:#c0392b; --card-black:#15191b;
+  --card-green:#157a45; --card-blue:#1c5fbe;
   --us:#5ec6a0; --them:#e08a6a; --danger:#d9534f;
   --r:12px; --shadow:0 6px 18px rgba(0,0,0,.45);
   --safe-b:env(safe-area-inset-bottom,0px);
@@ -48,11 +51,12 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
                 50%{box-shadow:0 0 0 3px var(--gold),0 0 22px rgba(216,180,90,.85)}}
 
 /* ---------- avatars ---------- */
-.avatar{position:relative;width:58px;height:58px}
+.avatar{position:relative;width:68px;height:68px}
 .av-ring{position:absolute;inset:-3px;border-radius:50%;opacity:0;transition:opacity .2s}
-.avatar svg{width:100%;height:100%;display:block;border-radius:50%;
-  background:linear-gradient(170deg,rgba(255,255,255,.14),rgba(0,0,0,.25));
-  box-shadow:var(--shadow)}
+/* No disc behind the face: the character is the whole avatar, the way the
+   shape itself carries the colour.  A drop shadow keeps it off the felt. */
+.avatar svg{width:100%;height:100%;display:block;overflow:visible;
+  filter:drop-shadow(0 4px 7px rgba(0,0,0,.45))}
 .avatar .body{transform-origin:50% 68%;animation:breathe 3.6s ease-in-out infinite}
 @keyframes breathe{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-1.1px) scale(1.012)}}
 .avatar.m-thinking .body{animation:think 1.5s ease-in-out infinite}
@@ -105,8 +109,10 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 .card{background:var(--card-face);border-radius:7px;position:relative;
   display:flex;flex-direction:column;align-items:center;justify-content:center;
   box-shadow:0 3px 9px rgba(0,0,0,.45);font-weight:800;line-height:1;color:var(--card-black)}
-.card.red{color:var(--card-red)}
-.card .r{font-size:1em} .card .s{font-size:.92em;margin-top:1px}
+.card.clubs{color:var(--card-green)} .card.diams{color:var(--card-blue)}
+.card.hearts{color:var(--card-red)} .card.spades{color:var(--card-black)}
+.card .r{font-size:1em}
+.card .pip{width:1.02em;height:1.02em;display:block;fill:currentColor;margin-top:2px}
 .card.back{background:repeating-linear-gradient(45deg,#1d4d6b 0 5px,#16405a 5px 10px);
   box-shadow:inset 0 0 0 2px rgba(255,255,255,.14),0 3px 9px rgba(0,0,0,.45)}
 
@@ -122,7 +128,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 .hand .card:first-child{margin-left:0}
 .hand .card.gap{margin-left:-9px}
 .hand .card .r{line-height:.95}
-.hand .card .s{font-size:.95em;margin-top:0}
+.hand .card .pip{width:.92em;height:.92em;margin-top:1px}
 .hand .card.playable{cursor:pointer}
 .hand .card.playable:active{transform:translateY(-12px) scale(1.04)}
 .hand .card.blocked{opacity:.4;filter:grayscale(.75) brightness(.8);cursor:pointer}
@@ -195,6 +201,10 @@ table.cmp tr.tot td{font-size:20px;border-bottom:none}
 .log{max-height:38dvh;overflow:auto;font-size:12px;color:var(--dim);line-height:1.55}
 .log div{padding:2px 0;border-bottom:1px solid rgba(255,255,255,.05)}
 .log b{color:var(--ink);font-weight:600}
+/* the deck's four colours again, lightened for the dark sheet */
+.su{font-size:1.15em;font-weight:700}
+.su.clubs{color:#4cc98a} .su.diams{color:#74b0ff}
+.su.hearts{color:#ff9280} .su.spades{color:#d6dedb}
 .seg{display:flex;gap:6px;margin:8px 0}
 .seg button{flex:1;background:rgba(255,255,255,.08);border-radius:9px;padding:9px 0;font-weight:700;font-size:14px}
 .seg button.sel{background:var(--gold);color:#241c05}
@@ -233,8 +243,78 @@ table.cmp tr.tot td{font-size:20px;border-bottom:none}
   .table{padding:0 6px}
 }
 @media (min-height:720px){
-  .avatar{width:66px;height:66px}
+  .avatar{width:78px;height:78px}
   .trick{width:166px;height:158px}
   .slot{width:54px;height:75px}.slot .card{width:54px;height:75px;font-size:18px}
   .slot.n,.slot.s{left:56px}.slot.w,.slot.e{top:41px}
+}
+
+/* A desktop window is not a tall phone.  Left to the phone layout, the table
+ * sat in a 540px column in the middle of a big screen with cards too small to
+ * read and too small to aim at with a mouse.  These three steps scale the
+ * table itself, not the column around it.
+ *
+ * Each step is gated on height as well as width, because height is what runs
+ * out first: three rows of seats plus the fan have to fit, and a wide window
+ * can still be short.  The sizes in each step are chosen to fit at that step's
+ * minimum height, so growing the window never pushes the south seat into the
+ * fan.  Slot offsets stay (box - card) / 2 so the trick stays centred. */
+@media (min-width:720px) and (min-height:600px){
+  #app{max-width:700px}
+  .topbar{padding:10px 14px 6px;gap:10px}
+  .team{padding:7px 12px}
+  .team .lbl{font-size:11px} .team .val{font-size:25px} .team .bags{font-size:12px}
+  .iconbtn{width:44px;height:44px;font-size:20px}
+  .seat .name{font-size:13px}
+  .seat .pill{font-size:13px;padding:1px 9px}
+  .trick{width:178px;height:166px}
+  .slot{width:58px;height:81px}
+  .slot .card{width:58px;height:81px;font-size:19px}
+  .slot.n,.slot.s{left:60px} .slot.w,.slot.e{top:43px}
+  .trick-tag{font-size:13px;padding:4px 12px;margin-top:11px}
+  .handwrap{min-height:122px;padding:4px 6px calc(12px + var(--safe-b))}
+  .hand .card{width:58px;height:81px;font-size:19px;margin-left:-24px;padding:4px 0 0 6px}
+  .hand .card.gap{margin-left:-11px}
+  .hand .card.playable:hover{transform:translateY(-9px)}
+  .hint{font-size:13px;height:17px}
+  .sheet{max-width:470px;padding:20px}
+  .sheet h2{font-size:21px} .sheet .sub{font-size:14px}
+  .btn{font-size:16px;padding:14px}
+  .bidgrid button{font-size:19px;padding:14px 0}
+  table.sc{font-size:16px}
+  table.cmp td{font-size:17px} table.cmp tr.tot td{font-size:22px}
+}
+@media (min-width:860px) and (min-height:800px){
+  #app{max-width:860px}
+  .avatar{width:100px;height:100px}
+  .seat{gap:3px}
+  .seat .name{font-size:14px} .seat .pill{font-size:14px;padding:2px 11px;border-radius:11px}
+  .team .val{font-size:30px} .team .lbl,.team .bags{font-size:12.5px}
+  .iconbtn{width:48px;height:48px;font-size:22px}
+  .trick{width:232px;height:216px}
+  .slot{width:76px;height:106px}
+  .slot .card{width:76px;height:106px;font-size:25px}
+  .slot.n,.slot.s{left:78px} .slot.w,.slot.e{top:55px}
+  .handwrap{min-height:150px}
+  .hand{padding-top:18px}
+  .hand .card{width:72px;height:100px;font-size:23px;margin-left:-28px;padding:5px 0 0 8px}
+  .hand .card.gap{margin-left:-13px}
+  .hand .card.lift{transform:translateY(-18px)}
+  .bubble{font-size:13.5px;padding:2px 9px;top:-10px;right:-15px;border-radius:11px}
+  .think-dots i{width:5.5px;height:5.5px}
+  .hint{font-size:14.5px;height:19px}
+  .toast{font-size:15px;bottom:calc(172px + var(--safe-b))}
+}
+@media (min-width:1120px) and (min-height:920px){
+  #app{max-width:1000px}
+  .avatar{width:118px;height:118px}
+  .trick{width:280px;height:260px}
+  .slot{width:92px;height:128px}
+  .slot .card{width:92px;height:128px;font-size:30px}
+  .slot.n,.slot.s{left:94px} .slot.w,.slot.e{top:66px}
+  .handwrap{min-height:180px}
+  .hand .card{width:88px;height:122px;font-size:28px;margin-left:-34px;padding:6px 0 0 10px}
+  .hand .card.gap{margin-left:-16px}
+  .team .val{font-size:34px}
+  .toast{bottom:calc(204px + var(--safe-b))}
 }

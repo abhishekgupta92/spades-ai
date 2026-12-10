@@ -92,7 +92,18 @@
       return P.greedy(E.viewFor(s, p, { us: s.bagsIn[R.teamOf(p)], them: s.bagsIn[1 - R.teamOf(p)] }));
     });
     var res = R.scoreHand(st.bids, st.tracker.tricksWon, st.bagsIn);
-    return res.score[myTeam] - res.score[1 - myTeam];
+    /* 7.3b — scored by this hand alone, a bag is worth a point, so a rollout
+     * that takes nine tricks on a bid of four looks like the best line on the
+     * table.  The hundred it will cost arrives several hands later, which the
+     * rollout never sees.  Charging a flat tax per bag puts that cost where
+     * the decision is, and makes giving the surplus away the better line. */
+    var tax = (ctx.playParams || P.params).bagTax || 0;
+    var mine = res.score[myTeam], theirs = res.score[1 - myTeam];
+    if (tax) {
+      mine -= tax * (res.detail[myTeam].bagsGained || 0);
+      theirs -= tax * (res.detail[1 - myTeam].bagsGained || 0);
+    }
+    return mine - theirs;
   }
 
   /* Sample count grows as the hand shortens — rollouts get cheaper (7.4). */

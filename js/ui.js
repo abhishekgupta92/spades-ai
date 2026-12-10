@@ -21,13 +21,38 @@
   var $ = function (id) { return document.getElementById(id); };
 
   /* ---------- small helpers ---------- */
+
+  /* The pips are drawn, not typed.  ♠ and ♣ are near-identical blobs in most
+   * system fonts at the size a fanned card leaves showing, and which font you
+   * get depends on the device.  Three circles against one solid leaf cannot be
+   * confused, and an SVG stays sharp however large the card gets.  The suits
+   * also take four colours rather than two: with hearts red, clubs green,
+   * diamonds blue and spades black, the fan separates by colour alone. */
+  var PIP = [
+    /* clubs */
+    '<svg class="pip" viewBox="0 0 100 100" aria-hidden="true">' +
+      '<circle cx="50" cy="26" r="20"/><circle cx="24" cy="62" r="20"/><circle cx="76" cy="62" r="20"/>' +
+      '<path d="M44 56h12l8 42H36z"/></svg>',
+    /* diamonds */
+    '<svg class="pip" viewBox="0 0 100 100" aria-hidden="true">' +
+      '<path d="M50 2 92 50 50 98 8 50z"/></svg>',
+    /* hearts */
+    '<svg class="pip" viewBox="0 0 100 100" aria-hidden="true">' +
+      '<path d="M50 96C6 64 4 38 20 22c14-14 30-2 30 10 0-12 16-24 30-10 16 16 14 42-30 74z"/></svg>',
+    /* spades */
+    '<svg class="pip" viewBox="0 0 100 100" aria-hidden="true">' +
+      '<path d="M50 2C50 2 8 38 8 62c0 14 11 23 23 23 8 0 15-4 19-10 4 6 11 10 19 10 12 0 23-9 23-23C92 38 50 2 50 2z"/>' +
+      '<path d="M42 72h16l9 26H33z"/></svg>'
+  ];
+  var SUIT_CLASS = ['clubs', 'diams', 'hearts', 'spades'];
+
   function cardEl(card, extra) {
     var d = document.createElement('div');
     var s = C.suitOf(card);
-    d.className = 'card' + (s === 1 || s === 2 ? ' red' : '') + (extra ? ' ' + extra : '');
-    d.innerHTML = '<span class="r">' + C.RANK_NAMES[C.rankOf(card)] + '</span>' +
-                  '<span class="s">' + C.SUIT_GLYPH[s] + '</span>';
+    d.className = 'card ' + SUIT_CLASS[s] + (extra ? ' ' + extra : '');
+    d.innerHTML = '<span class="r">' + C.RANK_NAMES[C.rankOf(card)] + '</span>' + PIP[s];
     d.dataset.card = card;
+    d.setAttribute('aria-label', C.RANK_NAMES[C.rankOf(card)] + ' of ' + C.SUIT_NAMES[s]);
     return d;
   }
   function backEl() {
@@ -514,10 +539,18 @@
     };
   }
 
+  /* The log is text, so it gets the glyph rather than the drawn pip — but in
+     the same four colours, so a club still cannot be read as a spade. */
+  function cardText(card) {
+    var s = C.suitOf(card);
+    return C.RANK_NAMES[C.rankOf(card)] +
+           '<span class="su ' + SUIT_CLASS[s] + '">' + C.SUIT_GLYPH[s] + '</span>';
+  }
+
   function trickLine(tk, i) {
     var d = document.createElement('div');
     var parts = tk.cards.map(function (x) {
-      return G.SEAT_NAMES[x.player] + ' ' + C.cardName(x.card);
+      return G.SEAT_NAMES[x.player] + ' ' + cardText(x.card);
     });
     d.innerHTML = '<b>' + (i + 1) + '.</b> ' + parts.join(' \u00b7 ') +
                   ' &rarr; <b>' + G.SEAT_NAMES[tk.winner] + '</b>';
@@ -547,7 +580,7 @@
       if (s.trick.length) {
         var d2 = document.createElement('div');
         d2.innerHTML = '<b>' + (s.tricks.length + 1) + '.</b> ' +
-          s.trick.map(function (x) { return G.SEAT_NAMES[x.player] + ' ' + C.cardName(x.card); }).join(' · ');
+          s.trick.map(function (x) { return G.SEAT_NAMES[x.player] + ' ' + cardText(x.card); }).join(' · ');
         box.appendChild(d2);
       }
     }

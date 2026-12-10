@@ -14,8 +14,12 @@
   var C = root.cards, R = root.rules, CT = root.counting;
   var SPADES = C.SPADES, A = 12, K = 11, Q = 10;
 
-  /* 0.2 — what one more overtrick is worth, in points. */
-  function bagCost(bags) { return bags >= 9 ? 99 : (bags >= 6 ? 4 : -1); }
+  /* 0.2 — what one more overtrick is worth, in points.  Negative means the
+   * overtrick is a gain: the first bags really do score a point each. */
+  function bagCost(bags, pp) {
+    pp = pp || play_params;
+    return bags >= 9 ? 99 : (bags >= 6 ? pp.bagCostMid : pp.bagCostLow);
+  }
 
   /* Tunable play constants, fitted by sim/tune.js. */
   var play_params = {
@@ -40,7 +44,30 @@
      * the reachability test.  Both do cut bags and both lose points, so both
      * ship switched off.  STRATEGY.md section 6.2 has the measurements. */
     setBagVeto: 1000,
-    setMargin: 0
+    setMargin: 0,
+    /* 0.2 — the two halves of bagCost, kept here so they can be swept. */
+    bagCostLow: -1,
+    bagCostMid: 4,
+    /* 6.2b — when the table underbids, the tricks nobody bid for have to land
+     * somewhere, and chasing a set is how you end up holding all of them.  Add
+     * this much daylight to the reachability test for every surplus trick past
+     * the second.  0 is the old rule, which chased every set it could imagine;
+     * 2 is the measured peak, worth about +0.8 points a hand. */
+    setSurplus: 2,
+    /* 2.7 — both of us bid nil and partner is winning the trick.  Playing over
+     * partner moves the damage to a seat that can still be overtaken, so it
+     * can only help.  0 turns it off. */
+    nilRescue: 1,
+    /* 4.7 — hunt both of their nils at once.  With one it changes nothing; with
+     * two the old code picked the lower seat and played the other one blind. */
+    multiNil: 1,
+    /* 7.3b — points charged against a rollout for each bag it wins.  Scoring a
+     * rollout by the hand alone makes an early bag look like a point of profit,
+     * which is how a made contract turns into nine tricks.  0 is that old
+     * reading; the tax is what makes the search give the surplus away.  4 is a
+     * hundred points per ten bags, and it measures as the peak: 8 gives away a
+     * little too much and sets itself more often. */
+    bagTax: 4
   };
 
   /* ---- 6.1 situation ---------------------------------------------------- */
@@ -53,9 +80,15 @@
 
     var selfNil = R.isNilBid(bids[me]) && tw[me] === 0;
     var coverNil = R.isNilBid(bids[pa]) && tw[pa] === 0;
-    var attackNil = -1;
-    if (R.isNilBid(bids[o1]) && tw[o1] === 0) attackNil = o1;
-    else if (R.isNilBid(bids[o2]) && tw[o2] === 0) attackNil = o2;
+    /* A nil that has already taken a trick is dead and no longer worth either
+     * protecting or attacking, so "live" means still on zero.  Both opponents
+     * can be on one at once, and so can we: every rule below reads the list,
+     * not a single seat, because with two of them the old code attacked the
+     * lower-numbered seat and played the other one blind. */
+    var attackNils = [];
+    if (R.isNilBid(bids[o1]) && tw[o1] === 0) attackNils.push(o1);
+    if (R.isNilBid(bids[o2]) && tw[o2] === 0) attackNils.push(o2);
+    var attackNil = attackNils.length ? attackNils[0] : -1;
 
     var teamBid = R.contractOf(bids[me]) + R.contractOf(bids[pa]);
     var oppBid = R.contractOf(bids[o1]) + R.contractOf(bids[o2]);
@@ -68,15 +101,20 @@
     var mustTake = tricksLeft - oppNeed + 1;
     var mySure = CT.sureWinners(ctx.tracker, ctx.hand);
     var reach = mySure + Math.ceil(tricksLeft * pp.partnerShare);
+    /* 6.2b — tricks nobody bid for.  Thirteen against a table that bid eight
+     * leaves five that somebody must take, and a side that spends the hand
+     * reaching for a set takes them itself. */
+    var surplus = Math.max(0, 13 - teamBid - oppBid);
+    var margin = pp.setMargin + Math.max(0, surplus - 2) * pp.setSurplus;
     var canSetOpp = oppNeed > 0 && oppNeed <= tricksLeft &&
-                    mustTake <= reach - pp.setMargin;
+                    mustTake <= reach - margin;
 
     /* 5.4.4 — our bid is in.  Every further trick is a bag, and a bag stops
      * being worth its point once the pile is deep: at that stage chasing a set
      * is betting 10 points a trick against a 100-point penalty.  Take the
      * contract and stop. */
     var myBags = ctx.bags ? ctx.bags.us : 0;
-    var bagsBite = bagCost(myBags) >= pp.setBagVeto;
+    var bagsBite = bagCost(myBags, pp) >= pp.setBagVeto;
 
     var mode;
     if (need > 0 && need <= tricksLeft) mode = 'NEED';
@@ -85,15 +123,26 @@
 
     return {
       me: me, partner: pa, opps: [o1, o2],
-      selfNil: selfNil, coverNil: coverNil, attackNil: attackNil,
-      need: need, oppNeed: oppNeed, tricksLeft: tricksLeft,
+      selfNil: selfNil, coverNil: coverNil,
+      attackNil: attackNil, attackNils: attackNils,
+      doubleNil: selfNil && coverNil,
+      need: need, oppNeed: oppNeed, tricksLeft: tricksLeft, surplus: surplus,
       canSetOpp: canSetOpp, mode: mode,
-      bagCost: bagCost(ctx.bags ? ctx.bags.us : 0),
+      bagCost: bagCost(myBags, pp),
       desperate: need > 0 && need >= tricksLeft
     };
   }
 
   /* ---- helpers ---------------------------------------------------------- */
+
+  /* The opposing nils this play should be aimed at.  One is the ordinary case;
+   * two is rare and used to be handled by ignoring one of them. */
+  function nilTargets(ctx, sit) {
+    var pp = ctx.playParams || play_params;
+    if (pp.multiNil) return sit.attackNils;
+    return sit.attackNil >= 0 ? [sit.attackNil] : [];
+  }
+
   function lowestOf(cards) {
     var b = cards[0];
     for (var i = 1; i < cards.length; i++) if (C.rankOf(cards[i]) < C.rankOf(b)) b = cards[i];
@@ -121,6 +170,7 @@
     var out = [], i;
     var pp = ctx.playParams || play_params;
     var tr = ctx.tracker, hand = ctx.hand;
+    var nils = nilTargets(ctx, sit);
     var lowestInSuit = {};
     for (i = 0; i < 4; i++) {
       var cs = C.suitCards(hand, i);
@@ -141,6 +191,9 @@
         score = 400 - maxRank * 12 - L * 3;
         if (card !== lowestInSuit[s]) score -= 300;
         if (s === SPADES) score -= 250;
+        /* 2.8 — steering this lead at their nil as well was measured and
+         * dropped: see STRATEGY.md section 2.  Holding my own nil already
+         * means leading my lowest card, which is the card that hunts theirs. */
         why = 'nil: lowest card of my safest suit';
 
       } else if (sit.coverNil) {
@@ -155,16 +208,21 @@
         }
         why = 'covering nil: lead a winner so partner can discard';
 
-      } else if (sit.attackNil >= 0) {
+      } else if (nils.length) {
         /* 4.1 / 4.2 lead low, into a suit the nil bidder must follow */
         score = 300 - r * 10 + L * 6;
-        if (tr.voids[sit.attackNil][s]) score -= 150;      /* 4.2 */
+        var follow = 0;
+        for (var q = 0; q < nils.length; q++) if (!tr.voids[nils[q]][s]) follow++;
+        if (!follow) score -= 150;                         /* 4.2 */
         else {
           /* 4.1b — a nil is only broken when they run out of small cards, so
            * attack the suit whose small cards are already gone: the higher the
            * lowest card still unaccounted for, the less room they have. */
           var esc = CT.lowestOutstanding(tr, hand, s);
           if (esc >= 0) score += esc * pp.attackEscapeWeight;
+          /* 4.7 — a suit both of them must follow puts two hands under
+           * pressure for the price of one lead. */
+          if (follow > 1) score += 60;
         }
         if (s === SPADES) {
           score -= 60;
@@ -232,12 +290,12 @@
    * count only ever adds cases, because a trick above the flat threshold is
    * still worth holding down when we can see they have nothing to duck with.
    * attackNilSlack < 0 keeps the flat rule alone. */
-  function nilCanBeForced(ctx, sit, led, winCard) {
+  function nilCanBeForced(ctx, seat, led, winCard) {
     var pp = ctx.playParams || play_params;
     var r = C.rankOf(winCard);
     if (r <= pp.attackNilDuckMaxRank) return true;
     if (pp.attackNilSlack < 0) return false;
-    if (ctx.tracker.voids[sit.attackNil][led]) return false;
+    if (ctx.tracker.voids[seat][led]) return false;
     var escape = CT.lowestOutstanding(ctx.tracker, ctx.hand, led);
     if (escape < 0) return false;
     return escape >= r - pp.attackNilSlack;
@@ -256,8 +314,14 @@
     var i, card;
 
     var partnerPlayed = seatPlayed(trick, sit.partner) >= 0;
-    var nilPlayed = sit.attackNil >= 0 ? seatPlayed(trick, sit.attackNil) >= 0 : false;
-    var nilWinning = sit.attackNil >= 0 && winner === sit.attackNil;
+    var nils = nilTargets(ctx, sit);
+    /* Which of their nils is still to play behind us, and can still be made to
+     * take this trick?  With two of them one is usually enough. */
+    var forceable = false, nilWinning = false;
+    for (i = 0; i < nils.length; i++) {
+      if (winner === nils[i]) nilWinning = true;
+      if (seatPlayed(trick, nils[i]) < 0 && nilCanBeForced(ctx, nils[i], led, winCard)) forceable = true;
+    }
 
     /* is the card holding the trick unbeatable by anything still unseen? */
     var partnerCardBoss = partnerWinning &&
@@ -266,8 +330,19 @@
                                        CT.spadesOut(tr, hand).count === 0));
 
     /* ---- do we want this trick? ---- */
+    /* 2.7 — both of us bid nil, and partner is holding the trick.  Partner's
+     * nil dies here unless somebody takes it off them, and the only hand that
+     * can is one that still has to play.  Playing over partner cannot cost
+     * more than staying under: either an opponent takes it and both nils live,
+     * or we take it and we have traded partner's hundred for our own. */
+    var canBeat = false;
+    for (i = 0; i < legal.length; i++) if (R.beats(legal[i], trick)) { canBeat = true; break; }
+    var rescue = pp.nilRescue && sit.doubleNil && partnerPlayed &&
+                 partnerWinning && pos < 3 && canBeat;
+
     var want, reason, keepLow = false;
-    if (sit.selfNil) { want = false; reason = '2.1 nil: stay under'; }
+    if (rescue) { want = true; reason = '2.7 both nil: lift it off partner'; }
+    else if (sit.selfNil) { want = false; reason = '2.1 nil: stay under'; }
     else if (sit.coverNil) {
       if (partnerPlayed && partnerWinning) { want = true; reason = '3.1 overtake my nil partner'; }
       else if (!partnerPlayed) { want = true; reason = '3.1 win it so partner can dump'; }
@@ -277,11 +352,12 @@
     /* 4.6 — the nil bidder still has to play, and plays after us.  Winning this
      * trick hands them a free discard; leaving it low may force them to take it.
      * A broken nil is a 200-point swing, so this outranks our own contract
-     * unless we need every remaining trick. */
-    else if (sit.attackNil >= 0 && !nilPlayed && !sit.desperate &&
-             nilCanBeForced(ctx, sit, led, winCard)) {
+     * unless we need every remaining trick.  4.7 — with two nils against us
+     * one duck threatens both, and it is enough that either can be forced. */
+    else if (forceable && !sit.desperate) {
       want = false; keepLow = true;
-      reason = '4.6 keep the trick low, their nil still has to play';
+      reason = nils.length > 1 ? '4.7 keep it low, both their nils still have to play'
+                               : '4.6 keep the trick low, their nil still has to play';
     }
     else if (sit.mode === 'DUCK') { want = false; reason = '5.4.3 bid is made, no more bags'; }
     else if (partnerCardBoss) { want = false; reason = '5.3.2 partner has it won'; }

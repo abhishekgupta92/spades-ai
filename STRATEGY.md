@@ -295,6 +295,34 @@ faster. Never lead a spade while any side-suit card remains.
 spades, lead the lowest and hope. Dumping spades earlier (Rule 2.3) is what prevents
 this, which is why spades are the first discard once the side-suit honours are gone.
 
+**Rule 2.7 — Double nil: lift the trick off your partner.** When both of you bid nil
+there is no contract to make and nobody to cover: each of you is defending a hundred
+of your own. If partner is holding the trick and at least one opponent has still to
+play, play *over* partner with your cheapest winner.
+
+The arithmetic is one-sided. Stay under and partner's nil is gone for certain. Play
+over and either an opponent takes it from you — both nils live — or you take it
+yourself, which costs the hundred that was being lost anyway. There is no branch in
+which the trade is worse, so the only question is whether anyone can still overtake:
+if you are last to play, or nothing in your hand beats partner's card, the rule is
+silent.
+
+Until this rule existed the engine read `NIL_SELF` first and stopped there. With two
+nils on one side that is the wrong way round: the seat that can act is not the one in
+danger.
+
+*Not measured in simulation, and it cannot be.* The bidder declines a nil when its
+partner has already bid one (§1.3), so engine against engine never produces a double
+nil — 0 in 10,000 hands. It happens constantly in the app, where the human bids,
+which is exactly why it is here. It is covered by unit tests instead.
+
+*Rejected: 2.8, steering a nil lead at their nil.* When you are on a nil and so is an
+opponent, it is tempting to pick between equally safe leads by which one their nil has
+least room to duck in. Instrumented over 61,000 leads in full games, the case arises
+36 times and changes the card twice. Holding your own nil already means leading your
+lowest card, which is the card that hunts theirs; there is nothing left for the rule
+to do.
+
 ---
 
 ## 3. Covering a partner's nil
@@ -443,6 +471,27 @@ simply giving away tricks to a bidder who had a small card all along.
 **Rule 4.5 — Save low cards for the endgame.** Keep deuces and threes. The last three
 tricks are when a nil bidder runs out of small cards, and a 2 led at trick 11 is often
 the whole hand.
+
+**Rule 4.7 — Two nils against you are two targets, not one.** Every rule in this
+section reads a list of live opposing nils, not a seat. With one nil the list has one
+entry and nothing changes; with two it matters at every step:
+
+- a lead is worth making if *either* of them must follow it, and worth more if both
+  must — one low card puts two hands under pressure;
+- the trick is worth keeping low while *any* of them has still to play, not only the
+  first of them.
+
+The old code took the lower-numbered seat and played the other one blind. The common
+shape it got wrong: the first nil follows early and cheaply, the engine sees a nil
+that has already played, falls through to third hand high, wins the trick — and hands
+the second nil a free discard it could have been made to take.
+
+Both nils live on the same team, so breaking either one is worth a hundred to us and
+neither of them has a contract to make: every trick that lands on that side is a bag
+as well. Keeping the trick low is the whole game.
+
+*Also not measurable in self-play*, for the same reason as 2.7: the bidder will not
+put a second nil on one side. Unit tests cover it.
 
 ---
 
@@ -593,8 +642,50 @@ against an identical engine:
 The trade is real and it is monotone: every step towards caution takes fewer bags and
 scores fewer points. It is not close either — the cheapest version still gives up a
 sixth of a point a hand for an eighth of the bag penalties. A set is worth ten times
-the bid plus the contract it denies, and that outruns the bags it costs to chase. The
-engine keeps chasing.
+the bid plus the contract it denies, and that outruns the bags it costs to chase. A
+flat margin is not the way to spend a bag.
+
+**Rule 6.2b — But count the tricks nobody bid for.** The table bids eight; thirteen
+will be played. Five tricks belong to no contract, somebody has to take them, and
+whoever does is collecting bags. On a table like that a set is rarely a set — it is
+the shape of a hand in which both sides are trying not to win, and the side that
+keeps reaching for tricks ends up holding all five.
+
+So the daylight the reachability test demands is not flat: it grows with the surplus.
+`surplus = 13 - ourBid - theirBid`, and the test needs `2` extra tricks of margin for
+every surplus trick past the second. On a fully bid table the term is zero and 6.2 is
+untouched; on a table that bid eight it is six tricks of daylight, which no honest
+count reaches, and the engine ducks instead.
+
+*Measured.* 2,500 games per seed, eight seeds, greedy on both sides, each row against
+an engine identical but for that row. The reference changed between the two runs, so
+both are quoted against their own control:
+
+| | Points per hand | Bags per hand, us / them |
+|---|---|---|
+| surplus margin 1 | +0.84 | 1.36 / 1.46 |
+| **surplus margin 2** | **+0.76** | **1.34 / 1.47** |
+| surplus margin 3 | +0.56 | 1.33 / 1.48 |
+| *second run, reference = margin 2* | | |
+| turning it off again | −0.36 | 1.47 / 1.34 |
+| flat margin 1, surplus ignored | −0.36 | 1.41 / 1.39 |
+| flat margin 2, surplus ignored | −1.15 | 1.36 / 1.42 |
+
+Two things to read off that. The gain is somewhere between a third and three quarters
+of a point a hand — the two runs do not agree closely, and at eight seeds the standard
+error is about a fifth of a point each, so call it half a point and do not quote it to
+two decimals. And the flat rows are the control that matters: the *same* amount of
+caution, spent without looking at the surplus, loses. It is not that caution pays. It
+is that caution pays on the hands where the tricks have nowhere good to go.
+
+What moves cleanly in every run is the bag split: ours fall and theirs rise by about
+a tenth of a trick a hand. That is the rule doing exactly what it says — putting the
+surplus on the other side of the table.
+
+*The cost, stated plainly.* Against `random` this is a small loss: the win rate goes
+from 97.2% to 96.1%, because a surplus computed from the bidding assumes opponents who
+can take the tricks you hand them, and a random bot cannot. Against `naive` it is
+flat, and against an equal it gains. The engine is tuned for the equal.
 
 **Rule 6.3 — Switch to `DUCK` the moment setting is impossible**, and from then on the
 only goal is to win zero further tricks.
@@ -625,6 +716,39 @@ Sampling assigns the most-constrained cards first and retries on failure.
 greedy policy (the mode rules above, without search), and scored with the *real*
 scoring function from section 0 — including the bag penalty. The candidate with the
 best mean score over samples wins.
+
+**Rule 7.3b — Tax the bags a rollout wins.** Rule 7.3 scores a rollout with the real
+scoring function, which is honest about this hand and wrong about the game. Inside
+one hand a bag is worth `+1`. The hundred it will cost arrives several hands later,
+in a rollout that never happens. So a line that takes nine tricks on a bid of four
+scores five points better than the line that takes five, and the search picks it —
+every time, all game, until the pile reaches ten and the hundred lands.
+
+The fix is a flat tax charged against each side's rollout score for every bag it
+wins: `score[us] - tax * bagsWon[us]` against the same for them. It is the amortised
+cost of a bag — a hundred points per ten of them — put back where the decision is
+made. Both sides are taxed, so the search is equally keen to take none and to leave
+the surplus with the opposition.
+
+*Measured.* Expert against expert, 250 games per seed, three seeds, 16 samples a
+decision, one side taxed and the other not:
+
+| | Points per hand, taxed / not | Bags per hand | Contracts made by 2+ | Bag penalties |
+|---|---|---|---|---|
+| no tax (control) | 32.8 / 33.8 | 1.42 / 1.45 | 50% / 51% | 915 / 937 |
+| **tax 4** | **34.9 / 31.3** | **1.12 / 1.75** | **38% / 62%** | **669 / 1229** |
+
+Half of all made contracts used to come in two or more tricks over. That column is
+the complaint in one number, and the tax is what moves it. The points gap is about
+3.6 a hand where the control's is 1.0 the other way, which at roughly 7,500 hands a
+row is several standard errors — this is not a close call, and it is much the largest
+single gain measured in this engine.
+
+It is worth being clear about what it is *not*. The two rows above are a taxed side
+against an untaxed one, so the bag split is lopsided by construction; with every seat
+taxed, as they are in the app, the surplus still has to land somewhere and the
+figures come back together. What the tax buys is that the engine stops choosing to
+be the one holding it.
 
 **Rule 7.4 — Budget.** The search runs under a wall-clock budget of 120 ms per
 decision, checked between samples, with a cap on sample count. On a phone this is

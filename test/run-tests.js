@@ -509,6 +509,95 @@ function c(suit, rankName) { return suit * 13 + C.RANK_NAMES.indexOf(rankName); 
   eq('and is not filed again on abandon', G.abandonGame(st2), null);
 })();
 
+/* ---------------- 2.7 both of us on nil: lift it off partner ------------ */
+(function () {
+  /* Partner bid nil too and is holding the trick with the nine.  One opponent
+     has still to play, so playing over partner moves the trick to a hand that
+     can still be overtaken.  Staying under guarantees partner's nil dies. */
+  function ctx(pp) {
+    var t = CT.newTracker();
+    t.trickNo = 3; t.tricksWon = [0, 1, 0, 1];     /* both our nils still alive */
+    return {
+      hand: [c(HEART,'10'), c(HEART,'K'), c(HEART,'2')], seat: 0,
+      trick: [{ player: 2, card: c(HEART,'9') }, { player: 3, card: c(HEART,'4') }],
+      tracker: t, bids: ['nil', 3, 'nil', 3], spadesBroken: false,
+      bags: { us: 0, them: 0 }, playParams: pp
+    };
+  }
+  var on  = Object.assign({}, P.params, { nilRescue: 1 });
+  var off = Object.assign({}, P.params, { nilRescue: 0 });
+  eq('2.7 the double nil is seen', P.situation(ctx(on)).doubleNil, true);
+  eq('2.7 without the rule, stay under and let partner take it',
+     P.greedy(ctx(off)), c(HEART,'2'));
+  eq('2.7 with it, take it off partner with the cheapest winner',
+     P.greedy(ctx(on)), c(HEART,'10'));
+})();
+
+/* ---------------- 4.7 two nils against us ------------------------------- */
+(function () {
+  /* Seats 1 and 3 both bid nil.  Seat 1 has played; seat 3 has not, and the
+     seven holding the trick is low enough that seat 3 may be forced to take
+     it.  Reading only the first nil, the old code saw a nil that had already
+     played, fell through to third hand high, and handed seat 3 a free duck. */
+  function ctx(multi) {
+    var t = CT.newTracker();
+    t.trickNo = 4; t.tricksWon = [1, 0, 1, 0];     /* both their nils alive */
+    return {
+      hand: [c(HEART,'A'), c(HEART,'3')], seat: 0,
+      trick: [{ player: 1, card: c(HEART,'2') }, { player: 2, card: c(HEART,'7') }],
+      tracker: t, bids: [3, 'nil', 3, 'nil'], spadesBroken: false,
+      bags: { us: 0, them: 0 },
+      playParams: Object.assign({}, P.params, { multiNil: multi })
+    };
+  }
+  eq('4.7 both of their nils are tracked', P.situation(ctx(1)).attackNils.length, 2);
+  eq('4.7 reading one nil only, third hand goes high', P.greedy(ctx(0)), c(HEART,'A'));
+  eq('4.7 reading both, keep it low for the one still to play',
+     P.greedy(ctx(1)), c(HEART,'3'));
+})();
+
+/* ---------------- 6.2b the set you chase on an underbid table ----------- */
+(function () {
+  /* Four twos: the table bid eight and five tricks belong to nobody.  Our bid
+     is in, so every trick we take from here is a bag, and the set needs six of
+     the nine left.  With the surplus counted that is not a set, it is a way of
+     collecting the whole surplus ourselves. */
+  var t = CT.newTracker();
+  t.trickNo = 4; t.tricksWon = [2, 0, 2, 0];
+  var ctx = {
+    hand: [c(HEART,'A'), c(CLUB,'4'), c(DIA,'3')], seat: 0, trick: [], tracker: t,
+    bids: [2, 2, 2, 2], spadesBroken: true, bags: { us: 0, them: 0 }
+  };
+  eq('6.2b five tricks nobody bid for', P.situation(ctx).surplus, 5);
+  ctx.playParams = Object.assign({}, P.params, { setSurplus: 0 });
+  eq('6.2b ignoring the surplus, the set looks reachable', P.situation(ctx).mode, 'SET');
+  ctx.playParams = Object.assign({}, P.params, { setSurplus: 2 });
+  eq('6.2b counting it, give the surplus away instead', P.situation(ctx).mode, 'DUCK');
+
+  /* A table that bid the whole pack has no surplus, and the rule is silent. */
+  var t2 = CT.newTracker();
+  t2.trickNo = 6; t2.tricksWon = [3, 0, 3, 0];
+  var full = {
+    hand: [c(HEART,'A'), c(CLUB,'4'), c(DIA,'3')], seat: 0, trick: [], tracker: t2,
+    bids: [3, 4, 3, 3], spadesBroken: true, bags: { us: 0, them: 0 }
+  };
+  eq('6.2b a fully bid table has no surplus', P.situation(full).surplus, 0);
+  eq('6.2b and the set is still worth chasing', P.situation(full).mode, 'SET');
+})();
+
+/* ---------------- 7.3b the bag tax has something to tax ---------------- */
+(function () {
+  /* The tax multiplies detail[team].bagsGained.  If that field is ever
+     renamed the search silently stops taxing and nothing else complains, so
+     pin the shape the rollout scorer reads. */
+  var made = R.scoreHand([4, 3, 3, 3], [7, 3, 2, 1], [0, 0]);
+  eq('7.3b overtricks are reported as bags gained',
+     made.detail[0].bagsGained, 2);
+  eq('7.3b and a contract made exactly gains none',
+     R.scoreHand([4, 3, 3, 3], [5, 3, 2, 3], [0, 0]).detail[0].bagsGained, 0);
+  ok('7.3b the shipped engine charges for them', P.params.bagTax > 0);
+})();
+
 console.log('');
 console.log('  passed: ' + pass + '   failed: ' + fail);
 if (fail) { console.log(''); failures.forEach(function (f) { console.log('  FAIL  ' + f); }); process.exit(1); }
