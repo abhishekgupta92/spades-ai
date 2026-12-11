@@ -1,3 +1,5 @@
 node_modules/
 .DS_Store
 .claude/
+# Private prompt log: kept in a private repo, never here
+prompts-for-learning.md
